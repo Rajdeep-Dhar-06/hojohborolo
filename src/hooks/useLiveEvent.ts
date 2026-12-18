@@ -17,6 +17,7 @@ export interface UseLiveEventResult {
 }
 
 const POLL_INTERVAL_MS = 1500;
+const POLL_JITTER_MS = 350;
 
 export function useLiveEvent(options?: {
   onStateUpdate?: (next: LiveStateResponse) => void;
@@ -64,7 +65,7 @@ export function useLiveEvent(options?: {
       stateRef.current = live;
       setState(live);
       setRemainingMs(computeRemainingMs(live.stageState, live.serverNow));
-      setEffectivePhase(getEffectivePhase(live.stageState, live.serverNow));
+      setEffectivePhase(getEffectivePhase(live.stageState));
       setConnectionMode("polling");
       setError(null);
       setLoading(false);
@@ -87,13 +88,15 @@ export function useLiveEvent(options?: {
 
   const refresh = useCallback(() => fetchLatest(true), [fetchLatest]);
 
-  // Initial fetch, periodic polling, and focus/online resync
+  // Initial fetch, jittered periodic polling, and focus/online resync
   useEffect(() => {
     void fetchLatest(true);
 
+    const intervalMs =
+      POLL_INTERVAL_MS + Math.floor(Math.random() * POLL_JITTER_MS);
     const pollId = setInterval(() => {
       void fetchLatest(false);
-    }, POLL_INTERVAL_MS);
+    }, intervalMs);
 
     const handleFocusOrOnline = () => {
       void fetchLatest(true);
@@ -115,7 +118,7 @@ export function useLiveEvent(options?: {
       if (!current) return;
       const syncedNow = Date.now() + clockOffsetRef.current;
       setRemainingMs(computeRemainingMs(current.stageState, syncedNow));
-      setEffectivePhase(getEffectivePhase(current.stageState, syncedNow));
+      setEffectivePhase(getEffectivePhase(current.stageState));
     }, 150);
     return () => clearInterval(interval);
   }, []);

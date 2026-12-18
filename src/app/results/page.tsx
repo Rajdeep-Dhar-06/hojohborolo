@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { BrandHeader } from "@/components/BrandHeader";
 import { LeaderboardTable } from "@/components/LeaderboardTable";
-import { Badge, Button, Card, Notice } from "@/components/ui";
+import { Badge, Button, buttonClasses, Card, Notice } from "@/components/ui";
 import {
   EVENT_DATE,
   EVENT_EDITION,
@@ -64,18 +64,18 @@ export default function ResultsPage() {
 
   return (
     <div className="min-h-screen">
-      <BrandHeader connectionMode={connectionMode} showStageLink />
+      <BrandHeader connectionMode={connectionMode} />
 
-      <main className="mx-auto max-w-4xl px-4 pb-16 pt-10 sm:px-6">
-        <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#E6E4DE] pb-6">
+      <main className="mx-auto max-w-5xl px-4 pb-16 pt-10 sm:px-6">
+        <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#E6E4DE] pb-6 dark:border-[#2A2F2C]">
           <div>
-            <p className="text-xs font-medium uppercase tracking-[0.12em] text-[#1B5E37]">
+            <p className="text-xs font-medium uppercase tracking-[0.12em] text-[#1B5E37] dark:text-[#6FD898]">
               {EVENT_ORG}
             </p>
-            <h1 className="mt-2 text-3xl font-semibold tracking-tight text-[#17181A]">
+            <h1 className="mt-2 text-3xl font-semibold tracking-tight text-[#17181A] dark:text-[#F2F2EE]">
               {EVENT_NAME} · Official Results
             </h1>
-            <p className="mt-1 text-sm text-[#6B6D70]">
+            <p className="mt-1 text-sm text-[#6B6D70] dark:text-[#9CA19D]">
               {EVENT_EDITION} · {EVENT_DATE}
             </p>
           </div>
@@ -90,10 +90,7 @@ export default function ResultsPage() {
                 Refresh
               </Button>
             )}
-            <Link
-              href="/"
-              className="text-sm font-medium text-[#1B5E37] underline-offset-4 hover:underline"
-            >
+            <Link href="/" className={buttonClasses("ghost", "sm")}>
               Judging portal
             </Link>
           </div>
@@ -102,20 +99,20 @@ export default function ResultsPage() {
         {error && <Notice tone="danger" className="mt-6">{error}</Notice>}
 
         {loading ? (
-          <div className="py-20 text-center text-sm text-[#8A8C8F]">
+          <div className="py-20 text-center text-sm text-[#8A8C8F] dark:text-[#7E8480]">
             Connecting…
           </div>
         ) : !isPublic || !leaderboard ? (
           <Card className="mt-8 px-6 py-16 text-center">
             <Badge>Standings locked</Badge>
-            <h2 className="mt-4 text-lg font-semibold text-[#17181A]">
+            <h2 className="mt-4 text-lg font-semibold text-[#17181A] dark:text-[#F2F2EE]">
               Final results not yet published
             </h2>
-            <p className="mx-auto mt-1.5 max-w-md text-sm text-[#6B6D70]">
+            <p className="mx-auto mt-1.5 max-w-md text-sm text-[#6B6D70] dark:text-[#9CA19D]">
               Standings will appear here automatically once published by the
               Organising Committee.
             </p>
-            <p className="mt-6 font-mono text-xs tabular-nums text-[#8A8C8F]">
+            <p className="mt-6 font-mono text-xs tabular-nums text-[#8A8C8F] dark:text-[#7E8480]">
               {presentedCount} of {totalTeams} teams presented
             </p>
           </Card>
@@ -124,7 +121,7 @@ export default function ResultsPage() {
             {topThree.length > 0 && (
               <section aria-label="Top 3 teams">
                 <div className="grid gap-4 sm:grid-cols-3">
-                  {topThree.map((entry, idx) => {
+                  {topThree.map((entry) => {
                     const podium = PODIUM_BADGE[entry.rank] ?? {
                       label: `Rank #${entry.rank}`,
                       tone: "neutral" as const,
@@ -133,26 +130,28 @@ export default function ResultsPage() {
                       <Card
                         key={entry.teamId}
                         className={`p-5 ${
-                          idx === 0 ? "border-[#D9A800]/60 bg-[#FFFDF7]" : ""
+                          entry.rank === 1
+                            ? "border-[#D9A800]/60 bg-[#FFFDF7] dark:border-[#E9C53A]/45 dark:bg-[#211E13]"
+                            : ""
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2">
                           <Badge tone={podium.tone}>{podium.label}</Badge>
-                          <span className="font-mono text-xs tabular-nums text-[#8A8C8F]">
+                          <span className="font-mono text-xs tabular-nums text-[#8A8C8F] dark:text-[#7E8480]">
                             Team {entry.teamNumber}
                           </span>
                         </div>
-                        <h2 className="mt-3 truncate text-base font-semibold text-[#17181A]">
+                        <h2 className="mt-3 truncate text-base font-semibold text-[#17181A] dark:text-[#F2F2EE]">
                           {entry.teamName}
                         </h2>
-                        <div className="mt-4 flex items-baseline justify-between gap-2 border-t border-[#EEECE6] pt-3">
-                          <span className="font-mono text-2xl font-semibold tabular-nums text-[#1B5E37]">
+                        <div className="mt-4 flex items-baseline justify-between gap-2 border-t border-[#EEECE6] pt-3 dark:border-[#262B28]">
+                          <span className="font-mono text-2xl font-semibold tabular-nums text-[#1B5E37] dark:text-[#6FD898]">
                             {entry.totalScore}
-                            <span className="text-xs font-normal text-[#8A8C8F]">
+                            <span className="text-xs font-normal text-[#8A8C8F] dark:text-[#7E8480]">
                               /{MAX_GRAND_TOTAL}
                             </span>
                           </span>
-                          <span className="font-mono text-xs tabular-nums text-[#6B6D70]">
+                          <span className="font-mono text-xs tabular-nums text-[#6B6D70] dark:text-[#9CA19D]">
                             OC {entry.ocScore}/{MAX_OC_TOTAL} · Peer{" "}
                             {entry.peerScore}/{MAX_PEER_TOTAL}
                           </span>
@@ -166,12 +165,12 @@ export default function ResultsPage() {
 
             <section aria-label="Full standings">
               <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-                <h2 className="text-sm font-semibold text-[#17181A]">
+                <h2 className="text-sm font-semibold text-[#17181A] dark:text-[#F2F2EE]">
                   Complete standings
                 </h2>
-                <p className="text-xs text-[#6B6D70]">
-                  250-point model: Organising Committee ({MAX_OC_TOTAL}) + Peer
-                  Voting ({MAX_PEER_TOTAL})
+                <p className="text-xs text-[#6B6D70] dark:text-[#9CA19D]">
+                  250-point model · Organising Committee ({MAX_OC_TOTAL}) + Peer
+                  Evaluation ({MAX_PEER_TOTAL})
                 </p>
               </div>
               <LeaderboardTable entries={entries} />

@@ -13,13 +13,27 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Hojohborolo — Kernel 1.0 Judging",
+  title: "Hojohborolo — Kernel 1.0 | Official Judging Portal",
   description:
-    "Grand Finale judging, stage timer, and scoring for Hojohborolo (Kernel 1.0), Department of Information Technology, Jadavpur University.",
+    "Grand Finale judging, stage timer, and scoring portal for Hojohborolo (Kernel 1.0), Department of Information Technology, Jadavpur University.",
   icons: {
     icon: "/favicon.svg",
   },
 };
+
+const THEME_INIT_SCRIPT = `
+(function () {
+  try {
+    var stored = localStorage.getItem("hojohborolo-theme");
+    var prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+    if (stored === "dark" || (!stored && prefersDark)) {
+      document.documentElement.classList.add("dark");
+    } else {
+      document.documentElement.classList.remove("dark");
+    }
+  } catch (e) {}
+})();
+`;
 
 export default function RootLayout({
   children,
@@ -27,8 +41,15 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={`${geistSans.variable} ${geistMono.variable}`}>
-      <body className="min-h-screen bg-[#F7F7F4] font-sans text-[#17181A] antialiased">
+    <html
+      lang="en"
+      suppressHydrationWarning
+      className={`${geistSans.variable} ${geistMono.variable}`}
+    >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+      </head>
+      <body className="min-h-screen bg-[#F7F7F4] font-sans text-[#17181A] antialiased transition-colors dark:bg-[#111312] dark:text-[#F2F2EE]">
         {children}
       </body>
     </html>

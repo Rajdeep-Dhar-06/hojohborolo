@@ -40,8 +40,8 @@ export interface StageStateDoc {
   timerEndsAt: Date | null;
   remainingMsWhenPaused: number | null;
   isPaused: boolean;
-  autoOpenVoting: boolean;
   leaderboardPublic: boolean;
+  resetEpoch?: number;
   updatedAt: Date;
 }
 
@@ -52,6 +52,8 @@ export interface VoteDoc {
   voterTeamId: string | null;
   voterEmail: string;
   score: number;
+  isDefault?: boolean;
+  resetEpoch?: number;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -88,7 +90,7 @@ export function resolveMongoDbName(uri: string): string {
 }
 
 const DEFAULT_MONGO_OPTIONS: MongoClientOptions = {
-  maxPoolSize: process.env.VERCEL ? 5 : 10,
+  maxPoolSize: process.env.VERCEL ? 15 : 30,
   minPoolSize: 0,
   serverSelectionTimeoutMS: 8_000,
   connectTimeoutMS: 8_000,

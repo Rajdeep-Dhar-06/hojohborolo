@@ -11,11 +11,11 @@ import {
 /* Button                                                                     */
 /* -------------------------------------------------------------------------- */
 
-type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
+type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "dangerOutline";
 type ButtonSize = "sm" | "md" | "lg";
 
 const BUTTON_BASE =
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1B5E37]/30 focus-visible:ring-offset-1 disabled:pointer-events-none disabled:opacity-45";
+  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1B5E37]/30 focus-visible:ring-offset-1 dark:focus-visible:ring-[#40B26E]/40 dark:focus-visible:ring-offset-[#111312] disabled:pointer-events-none disabled:opacity-45";
 
 const BUTTON_SIZES: Record<ButtonSize, string> = {
   sm: "h-8 px-3 text-[13px]",
@@ -24,11 +24,16 @@ const BUTTON_SIZES: Record<ButtonSize, string> = {
 };
 
 const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
-  primary: "bg-[#1B5E37] text-white shadow-sm hover:bg-[#164D2D]",
+  primary:
+    "bg-[#1B5E37] text-white shadow-sm hover:bg-[#164D2D] dark:bg-[#257A49] dark:hover:bg-[#2E8F57]",
   secondary:
-    "border border-[#E2E0D9] bg-white text-[#17181A] shadow-[0_1px_0_rgba(0,0,0,0.03)] hover:bg-[#F4F3EF]",
-  ghost: "text-[#4A4C50] hover:bg-[#EFEEE9] hover:text-[#17181A]",
-  danger: "bg-[#B5491A] text-white shadow-sm hover:bg-[#9C3E15]",
+    "border border-[#E2E0D9] bg-white text-[#17181A] shadow-[0_1px_0_rgba(0,0,0,0.03)] hover:bg-[#F4F3EF] dark:border-[#2E3430] dark:bg-[#1F2421] dark:text-[#F2F2EE] dark:hover:bg-[#282E2A]",
+  ghost:
+    "text-[#4A4C50] hover:bg-[#EFEEE9] hover:text-[#17181A] dark:text-[#A3A8A4] dark:hover:bg-[#232825] dark:hover:text-[#F2F2EE]",
+  danger:
+    "bg-[#B5491A] text-white shadow-sm hover:bg-[#9C3E15] dark:bg-[#C25120] dark:hover:bg-[#D45B27]",
+  dangerOutline:
+    "border border-[#E8C8B8] bg-white text-[#B5491A] shadow-[0_1px_0_rgba(0,0,0,0.02)] hover:bg-[#FDF5F1] dark:border-[#532B1A] dark:bg-[#191C1A] dark:text-[#F08C62] dark:hover:bg-[#291710]",
 };
 
 export function buttonClasses(
@@ -68,7 +73,7 @@ export function Card({
 }) {
   return (
     <div
-      className={`rounded-lg border border-[#E6E4DE] bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)] ${className}`}
+      className={`overflow-hidden rounded-lg border border-[#E6E4DE] bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)] dark:border-[#2A2F2C] dark:bg-[#191C1A] dark:shadow-none ${className}`}
     >
       {children}
     </div>
@@ -85,11 +90,15 @@ export function CardHeader({
   action?: ReactNode;
 }) {
   return (
-    <div className="flex items-start justify-between gap-4 border-b border-[#EEECE6] px-5 py-4">
+    <div className="flex items-start justify-between gap-4 border-b border-[#EEECE6] px-5 py-4 dark:border-[#262B28]">
       <div className="min-w-0">
-        <h2 className="text-sm font-semibold text-[#17181A]">{title}</h2>
+        <h2 className="text-sm font-semibold text-[#17181A] dark:text-[#F2F2EE]">
+          {title}
+        </h2>
         {description && (
-          <p className="mt-0.5 text-[13px] text-[#6B6D70]">{description}</p>
+          <p className="mt-0.5 text-[13px] text-[#6B6D70] dark:text-[#9CA19D]">
+            {description}
+          </p>
         )}
       </div>
       {action && <div className="shrink-0">{action}</div>}
@@ -104,11 +113,16 @@ export function CardHeader({
 type Tone = "neutral" | "success" | "warning" | "danger" | "dark";
 
 const BADGE_TONES: Record<Tone, string> = {
-  neutral: "bg-[#F1F0EC] text-[#4A4C50]",
-  success: "bg-[#E8F2EC] text-[#1B5E37]",
-  warning: "bg-[#FBF3D6] text-[#7A5B00]",
-  danger: "bg-[#F9E9E1] text-[#B5491A]",
-  dark: "bg-[#17181A] text-white",
+  neutral:
+    "bg-[#F1F0EC] text-[#4A4C50] dark:bg-[#262B28] dark:text-[#B5BAB6]",
+  success:
+    "bg-[#E8F2EC] text-[#1B5E37] dark:bg-[#193525] dark:text-[#6FD898]",
+  warning:
+    "bg-[#FBF3D6] text-[#7A5B00] dark:bg-[#3A3012] dark:text-[#F3CE5A]",
+  danger:
+    "bg-[#F9E9E1] text-[#B5491A] dark:bg-[#3B1F14] dark:text-[#F08C62]",
+  dark:
+    "bg-[#17181A] text-white dark:bg-[#E9C53A] dark:text-[#17181A]",
 };
 
 export function Badge({
@@ -131,9 +145,9 @@ export function Badge({
 
 const DOT_TONES: Record<Exclude<Tone, "dark">, string> = {
   neutral: "bg-[#A3A5A8]",
-  success: "bg-[#1B5E37]",
-  warning: "bg-[#D9A800]",
-  danger: "bg-[#B5491A]",
+  success: "bg-[#1B5E37] dark:bg-[#49B977]",
+  warning: "bg-[#D9A800] dark:bg-[#E9C53A]",
+  danger: "bg-[#B5491A] dark:bg-[#E87A48]",
 };
 
 export function StatusDot({
@@ -162,9 +176,12 @@ export function StatusDot({
 /* -------------------------------------------------------------------------- */
 
 const NOTICE_TONES = {
-  neutral: "border-[#E6E4DE] bg-[#FAFAF8] text-[#4A4C50]",
-  success: "border-[#CFE3D6] bg-[#F3F8F5] text-[#1B5E37]",
-  danger: "border-[#F0D3C5] bg-[#FDF5F1] text-[#B5491A]",
+  neutral:
+    "border-[#E6E4DE] bg-[#FAFAF8] text-[#4A4C50] dark:border-[#2A2F2C] dark:bg-[#1E2220] dark:text-[#B5BAB6]",
+  success:
+    "border-[#CFE3D6] bg-[#F3F8F5] text-[#1B5E37] dark:border-[#234C34] dark:bg-[#14271C] dark:text-[#7CE0A3]",
+  danger:
+    "border-[#F0D3C5] bg-[#FDF5F1] text-[#B5491A] dark:border-[#532B1A] dark:bg-[#291710] dark:text-[#F09770]",
 } as const;
 
 export function Notice({
@@ -183,7 +200,11 @@ export function Notice({
       role={tone === "danger" ? "alert" : "status"}
       className={`rounded-lg border px-4 py-3 text-sm ${NOTICE_TONES[tone]} ${className}`}
     >
-      {title && <p className="font-medium text-[#17181A]">{title}</p>}
+      {title && (
+        <p className="font-medium text-[#17181A] dark:text-[#F2F2EE]">
+          {title}
+        </p>
+      )}
       {children && <div className={title ? "mt-0.5" : ""}>{children}</div>}
     </div>
   );
@@ -207,7 +228,7 @@ export function Tabs<T extends string>({
   return (
     <div
       role="tablist"
-      className={`flex gap-6 border-b border-[#E6E4DE] ${className}`}
+      className={`flex gap-6 border-b border-[#E6E4DE] dark:border-[#2A2F2C] ${className}`}
     >
       {tabs.map((tab) => {
         const active = tab.id === value;
@@ -220,8 +241,8 @@ export function Tabs<T extends string>({
             onClick={() => onChange(tab.id)}
             className={`-mb-px inline-flex items-center gap-2 border-b-2 pb-3 text-sm font-medium transition-colors ${
               active
-                ? "border-[#1B5E37] text-[#17181A]"
-                : "border-transparent text-[#6B6D70] hover:text-[#17181A]"
+                ? "border-[#1B5E37] text-[#17181A] dark:border-[#49B977] dark:text-[#F2F2EE]"
+                : "border-transparent text-[#6B6D70] hover:text-[#17181A] dark:text-[#8E938F] dark:hover:text-[#F2F2EE]"
             }`}
           >
             {tab.label}
@@ -230,44 +251,6 @@ export function Tabs<T extends string>({
         );
       })}
     </div>
-  );
-}
-
-/* -------------------------------------------------------------------------- */
-/* Switch                                                                     */
-/* -------------------------------------------------------------------------- */
-
-export function Switch({
-  checked,
-  onChange,
-  disabled,
-  label,
-}: {
-  checked: boolean;
-  onChange: (next: boolean) => void;
-  disabled?: boolean;
-  label: string;
-}) {
-  return (
-    <label className="inline-flex cursor-pointer select-none items-center gap-2.5 text-[13px] text-[#4A4C50]">
-      <button
-        type="button"
-        role="switch"
-        aria-checked={checked}
-        disabled={disabled}
-        onClick={() => onChange(!checked)}
-        className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1B5E37]/30 disabled:opacity-50 ${
-          checked ? "bg-[#1B5E37]" : "bg-[#D6D4CD]"
-        }`}
-      >
-        <span
-          className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${
-            checked ? "translate-x-[18px]" : "translate-x-0.5"
-          }`}
-        />
-      </button>
-      {label}
-    </label>
   );
 }
 
@@ -313,7 +296,7 @@ export function ConfirmDialog({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div
-        className="absolute inset-0 bg-[#17181A]/40"
+        className="absolute inset-0 bg-[#17181A]/45 dark:bg-black/65"
         onClick={onCancel}
         aria-hidden="true"
       />
@@ -321,16 +304,16 @@ export function ConfirmDialog({
         role="alertdialog"
         aria-modal="true"
         aria-labelledby="confirm-dialog-title"
-        className="relative w-full max-w-md rounded-lg border border-[#E6E4DE] bg-white p-6 shadow-xl"
+        className="relative w-full max-w-md rounded-lg border border-[#E6E4DE] bg-white p-6 shadow-xl dark:border-[#2A2F2C] dark:bg-[#191C1A]"
       >
         <h2
           id="confirm-dialog-title"
-          className="text-base font-semibold text-[#17181A]"
+          className="text-base font-semibold text-[#17181A] dark:text-[#F2F2EE]"
         >
           {title}
         </h2>
         {description && (
-          <div className="mt-2 text-sm leading-relaxed text-[#6B6D70]">
+          <div className="mt-2 text-sm leading-relaxed text-[#6B6D70] dark:text-[#9CA19D]">
             {description}
           </div>
         )}

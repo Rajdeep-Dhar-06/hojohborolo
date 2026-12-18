@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/auth";
 import { DatabaseConfigError, getCollections, type TeamDoc } from "@/lib/db";
-import { isMemoryDbEnabled, memoryStore } from "@/lib/memoryStore";
 import { aggregateLeaderboard, type VoteRecord } from "@/lib/scoring";
 import type { TeamDTO } from "@/types/event";
 
@@ -20,81 +19,46 @@ export async function GET() {
     const auth = await requireAdmin();
     if (!auth.ok) return auth.response;
 
-    let teams: TeamDTO[];
-    let voteRows: Array<{
-      target_team_id: string;
-      target_team_name: string;
-      voter_key: string;
-      voter_role: "admin" | "team";
-      voter_team_id: string | null;
-      voter_team_name: string | null;
-      voter_email: string;
-      score: number;
-      updated_at: Date | string;
-    }>;
+    const { teams: teamsCol, votes: votesCol } = await getCollections();
+    const [teamDocs, voteDocs] = await Promise.all([
+      teamsCol.find({}).sort({ teamNumber: 1 }).toArray(),
+      votesCol.find({}).toArray(),
+    ]);
 
-    if (isMemoryDbEnabled()) {
-      const memData = memoryStore.getExportRows();
-      teams = memData.teams;
-      voteRows = memData.votes;
-    } else {
-      const { teams: teamsCol, votes: votesCol } = await getCollections();
-      const [teamDocs, voteDocs] = await Promise.all([
-        teamsCol.find({}).sort({ teamNumber: 1 }).toArray(),
-        votesCol.find({}).toArray(),
-      ]);
+    const teamById = new Map<string, TeamDoc>(teamDocs.map((t) => [t._id, t]));
 
-      const teamById = new Map<string, TeamDoc>(
-        teamDocs.map((t) => [t._id, t])
-      );
+    const teams: TeamDTO[] = teamDocs.map((t) => ({
+      id: t._id,
+      teamNumber: Number(t.teamNumber),
+      name: t.name,
+      projectTitle: t.projectTitle,
+      hasPresented: Boolean(t.hasPresented),
+      presentedAt: t.presentedAt
+        ? new Date(t.presentedAt).toISOString()
+        : null,
+    }));
 
-      teams = teamDocs.map((t) => ({
-        id: t._id,
-        teamNumber: Number(t.teamNumber),
-        name: t.name,
-        projectTitle: t.projectTitle,
-        hasPresented: Boolean(t.hasPresented),
-        presentedAt: t.presentedAt
-          ? new Date(t.presentedAt).toISOString()
-          : null,
-      }));
+    const sortedVotes = [...voteDocs].sort((a, b) => {
+      const targetNumA = teamById.get(a.targetTeamId)?.teamNumber ?? 999;
+      const targetNumB = teamById.get(b.targetTeamId)?.teamNumber ?? 999;
+      if (targetNumA !== targetNumB) return targetNumA - targetNumB;
+      if (a.voterRole !== b.voterRole) {
+        return a.voterRole === "admin" ? -1 : 1;
+      }
+      const voterNumA = a.voterTeamId
+        ? teamById.get(a.voterTeamId)?.teamNumber ?? 999
+        : 0;
+      const voterNumB = b.voterTeamId
+        ? teamById.get(b.voterTeamId)?.teamNumber ?? 999
+        : 0;
+      return voterNumA - voterNumB;
+    });
 
-      const sortedVotes = [...voteDocs].sort((a, b) => {
-        const targetNumA = teamById.get(a.targetTeamId)?.teamNumber ?? 999;
-        const targetNumB = teamById.get(b.targetTeamId)?.teamNumber ?? 999;
-        if (targetNumA !== targetNumB) return targetNumA - targetNumB;
-        if (a.voterRole !== b.voterRole) {
-          return a.voterRole === "admin" ? -1 : 1;
-        }
-        const voterNumA = a.voterTeamId
-          ? teamById.get(a.voterTeamId)?.teamNumber ?? 999
-          : 0;
-        const voterNumB = b.voterTeamId
-          ? teamById.get(b.voterTeamId)?.teamNumber ?? 999
-          : 0;
-        return voterNumA - voterNumB;
-      });
-
-      voteRows = sortedVotes.map((v) => ({
-        target_team_id: v.targetTeamId,
-        target_team_name: teamById.get(v.targetTeamId)?.name ?? v.targetTeamId,
-        voter_key: v.voterKey,
-        voter_role: v.voterRole,
-        voter_team_id: v.voterTeamId,
-        voter_team_name: v.voterTeamId
-          ? teamById.get(v.voterTeamId)?.name ?? null
-          : null,
-        voter_email: v.voterEmail,
-        score: Number(v.score),
-        updated_at: v.updatedAt,
-      }));
-    }
-
-    const voteRecords: VoteRecord[] = voteRows.map((v) => ({
-      targetTeamId: v.target_team_id,
-      voterKey: v.voter_key,
-      voterRole: v.voter_role,
-      voterTeamId: v.voter_team_id,
+    const voteRecords: VoteRecord[] = sortedVotes.map((v) => ({
+      targetTeamId: v.targetTeamId,
+      voterKey: v.voterKey,
+      voterRole: v.voterRole,
+      voterTeamId: v.voterTeamId,
       score: Number(v.score),
     }));
 
@@ -147,21 +111,25 @@ export async function GET() {
         "Voter Team",
         "Voter Email",
         "Score",
+        "Source",
         "Updated At (ISO)",
       ]
         .map(csvCell)
         .join(",")
     );
 
-    for (const v of voteRows) {
+    for (const v of sortedVotes) {
       lines.push(
         [
-          v.target_team_name,
-          v.voter_role,
-          v.voter_team_name ?? "OC Judge",
-          v.voter_email,
-          v.score,
-          new Date(v.updated_at).toISOString(),
+          teamById.get(v.targetTeamId)?.name ?? v.targetTeamId,
+          v.voterRole,
+          v.voterTeamId
+            ? teamById.get(v.voterTeamId)?.name ?? v.voterTeamId
+            : "OC Judge",
+          v.voterEmail,
+          Number(v.score),
+          v.isDefault ? "Default (5)" : "Submitted",
+          new Date(v.updatedAt).toISOString(),
         ]
           .map(csvCell)
           .join(",")

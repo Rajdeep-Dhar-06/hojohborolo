@@ -8,7 +8,8 @@ interface CountdownDisplayProps {
   remainingMs: number;
   totalDurationMs: number;
   isPaused: boolean;
-  size?: "md" | "lg" | "projector";
+  size?: "md" | "lg";
+  viewerRole?: "admin" | "team";
 }
 
 export function formatClock(ms: number): string {
@@ -25,17 +26,9 @@ const PHASE_LABEL: Record<StagePhase, string> = {
   closed: "Voting closed",
 };
 
-const PHASE_HINT: Record<StagePhase, string> = {
-  idle: "No team on stage",
-  presenting: "3 minute presentation",
-  voting: "45 second voting window",
-  closed: "Submissions locked",
-};
-
 const TIMER_SIZE = {
   md: "text-5xl",
   lg: "text-6xl sm:text-7xl",
-  projector: "text-[7rem] md:text-[10rem]",
 } as const;
 
 export function CountdownDisplay({
@@ -44,10 +37,13 @@ export function CountdownDisplay({
   totalDurationMs,
   isPaused,
   size = "md",
+  viewerRole = "team",
 }: CountdownDisplayProps) {
   const isRunning = phase === "presenting" || phase === "voting";
+  const isOvertime = isRunning && !isPaused && remainingMs <= 0;
   const isUrgent =
-    phase === "voting" && !isPaused && remainingMs > 0 && remainingMs <= 10_000;
+    phase === "voting" && !isPaused && remainingMs <= 10_000;
+
   const pct =
     totalDurationMs > 0
       ? Math.min(100, Math.max(0, (remainingMs / totalDurationMs) * 100))
@@ -55,55 +51,66 @@ export function CountdownDisplay({
 
   const dotTone = isUrgent
     ? "danger"
+    : phase === "presenting" && isOvertime
+    ? "warning"
     : phase === "voting"
     ? "warning"
     : phase === "presenting"
     ? "success"
     : "neutral";
 
-  const isProjector = size === "projector";
+  const hintText =
+    phase === "idle"
+      ? "No team on stage"
+      : phase === "closed"
+      ? "Submissions locked"
+      : phase === "presenting"
+      ? isOvertime
+        ? viewerRole === "admin"
+          ? "Presentation time elapsed · open voting when ready"
+          : "Presentation time elapsed · awaiting voting window"
+        : "3-minute presentation"
+      : isOvertime
+      ? "00:00 · voting remains open until closed"
+      : "45-second voting window";
 
   return (
     <div>
-      <div
-        className={`flex items-center justify-between gap-3 ${
-          isProjector ? "text-lg" : "text-[13px]"
-        }`}
-      >
-        <span className="inline-flex items-center gap-2 font-medium text-[#4A4C50]">
+      <div className="flex flex-wrap items-center justify-between gap-3 text-[13px]">
+        <span className="inline-flex items-center gap-2 font-medium text-[#4A4C50] dark:text-[#C5CAC6]">
           <StatusDot tone={dotTone} pulse={isRunning && !isPaused} />
           {PHASE_LABEL[phase]}
-          {isPaused && <span className="text-[#B5491A]">· Paused</span>}
+          {isPaused && (
+            <span className="text-[#B5491A] dark:text-[#F08C62]">
+              · Paused
+            </span>
+          )}
         </span>
-        <span className="text-[#8A8C8F]">{PHASE_HINT[phase]}</span>
+        <span className="text-[#8A8C8F] dark:text-[#9CA19D]">{hintText}</span>
       </div>
 
       <div
         className={`mt-3 font-mono font-semibold leading-none tracking-tight tabular-nums ${
           TIMER_SIZE[size]
         } ${
-          isUrgent
-            ? "text-[#B5491A]"
+          isUrgent || (phase === "presenting" && isOvertime)
+            ? "text-[#B5491A] dark:text-[#F08C62]"
             : isRunning
-            ? "text-[#17181A]"
-            : "text-[#C4C5C7]"
+            ? "text-[#17181A] dark:text-[#F2F2EE]"
+            : "text-[#C4C5C7] dark:text-[#454A47]"
         }`}
       >
         {isRunning ? formatClock(remainingMs) : "00:00"}
       </div>
 
-      <div
-        className={`mt-5 w-full overflow-hidden rounded-full bg-[#EEECE6] ${
-          isProjector ? "h-2" : "h-1"
-        }`}
-      >
+      <div className="mt-5 h-1 w-full overflow-hidden rounded-full bg-[#EEECE6] dark:bg-[#2A2F2C]">
         <div
           className={`h-full transition-[width] duration-150 ease-linear ${
             isUrgent
-              ? "bg-[#B5491A]"
+              ? "bg-[#B5491A] dark:bg-[#E06B38]"
               : phase === "voting"
-              ? "bg-[#D9A800]"
-              : "bg-[#1B5E37]"
+              ? "bg-[#D9A800] dark:bg-[#E9C53A]"
+              : "bg-[#1B5E37] dark:bg-[#389E63]"
           }`}
           style={{ width: `${isRunning ? pct : 0}%` }}
         />

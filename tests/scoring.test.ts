@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { DEFAULT_MISSED_PEER_SCORE } from "@/config/event";
 import {
   aggregateLeaderboard,
+  buildDefaultPeerVoteTargets,
   validateVoteSubmission,
   type VoteRecord,
 } from "@/lib/scoring";
@@ -214,5 +216,50 @@ describe("aggregateLeaderboard", () => {
       ["team-04", 4],
       ["team-05", 4],
     ]);
+  });
+});
+
+describe("buildDefaultPeerVoteTargets & default missed score (5)", () => {
+  it("excludes presenting team and already-voted teams, assigning 5 to remaining peers", () => {
+    const teams = makeTeams(20);
+    const allIds = teams.map((t) => t.id);
+
+    // Presenting team-01; teams 02 and 03 voted (8 and 10)
+    const votedSet = new Set(["team-02", "team-03"]);
+    const missing = buildDefaultPeerVoteTargets(allIds, "team-01", votedSet);
+
+    expect(missing).toHaveLength(17);
+    expect(missing).not.toContain("team-01");
+    expect(missing).not.toContain("team-02");
+    expect(missing).not.toContain("team-03");
+
+    const votes: VoteRecord[] = [
+      {
+        targetTeamId: "team-01",
+        voterKey: "team:team-02",
+        voterRole: "team",
+        voterTeamId: "team-02",
+        score: 8,
+      },
+      {
+        targetTeamId: "team-01",
+        voterKey: "team:team-03",
+        voterRole: "team",
+        voterTeamId: "team-03",
+        score: 10,
+      },
+      ...missing.map((tid) => ({
+        targetTeamId: "team-01",
+        voterKey: `team:${tid}`,
+        voterRole: "team" as const,
+        voterTeamId: tid,
+        score: DEFAULT_MISSED_PEER_SCORE,
+      })),
+    ];
+
+    const board = aggregateLeaderboard(teams, votes);
+    const target = board.find((b) => b.teamId === "team-01");
+    expect(target?.peerVotesCount).toBe(19);
+    expect(target?.peerScore).toBe(8 + 10 + 17 * 5); // 103
   });
 });

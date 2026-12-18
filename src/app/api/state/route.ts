@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { DatabaseConfigError } from "@/lib/db";
-import { isMemoryDbEnabled, memoryStore } from "@/lib/memoryStore";
 import { fetchLiveState } from "@/lib/stateBuilder";
 
 export const dynamic = "force-dynamic";
@@ -9,9 +8,7 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   try {
     const session = await getSession();
-    const state = isMemoryDbEnabled()
-      ? memoryStore.getLiveState(session)
-      : await fetchLiveState(session);
+    const state = await fetchLiveState(session);
     return NextResponse.json(state, {
       headers: {
         "Cache-Control": "no-store",

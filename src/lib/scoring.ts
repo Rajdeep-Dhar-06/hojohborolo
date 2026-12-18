@@ -2,7 +2,6 @@ import {
   MAX_ADMIN_SCORE,
   MAX_PEER_SCORE,
   MIN_SCORE,
-  VOTING_NETWORK_GRACE_MS,
 } from "@/config/event";
 import type {
   LeaderboardEntry,
@@ -52,51 +51,42 @@ export function computeRemainingMs(
 }
 
 /**
- * Derives the effective UI/logical phase at `nowMs`.
- * If a running voting window has hit 0ms, its effective phase becomes "closed".
+ * Derives the effective logical phase.
+ * Timers are strictly manual-gated by admins: reaching 00:00 holds in the
+ * current phase until an admin explicitly opens or closes voting.
  */
 export function getEffectivePhase(
-  stage: Pick<
-    StageStateDTO,
-    "phase" | "isPaused" | "timerEndsAt"
-  >,
-  nowMs: number
+  stage: Pick<StageStateDTO, "phase">
 ): StagePhase {
-  if (
-    stage.phase === "voting" &&
-    !stage.isPaused &&
-    stage.timerEndsAt !== null
-  ) {
-    const endsAtMs = Date.parse(stage.timerEndsAt);
-    if (!Number.isNaN(endsAtMs) && nowMs >= endsAtMs) {
-      return "closed";
-    }
-  }
   return stage.phase;
 }
 
 /**
  * Server-authoritative check for accepting a vote submission.
- * Allows an optional network grace window on natural timer expiry, while
- * explicit Force Close (phase === "closed") or Pause (isPaused) rejects immediately.
+ * Voting remains open (even at 00:00) while `phase === "voting"` and not paused,
+ * until an admin explicitly closes the voting window.
  */
 export function isVotingWindowOpen(
-  stage: Pick<
-    StageStateDTO,
-    "phase" | "isPaused" | "currentTeamId" | "timerEndsAt"
-  >,
-  nowMs: number,
-  graceMs: number = VOTING_NETWORK_GRACE_MS
+  stage: Pick<StageStateDTO, "phase" | "isPaused" | "currentTeamId">
 ): boolean {
   if (stage.phase !== "voting") return false;
   if (stage.isPaused) return false;
   if (!stage.currentTeamId) return false;
-  if (!stage.timerEndsAt) return false;
+  return true;
+}
 
-  const endsAtMs = Date.parse(stage.timerEndsAt);
-  if (Number.isNaN(endsAtMs)) return false;
-
-  return nowMs <= endsAtMs + Math.max(0, graceMs);
+/**
+ * Returns the IDs of all non-presenting peer teams that have not yet submitted
+ * a vote for `targetTeamId`, so they can receive the default missed-vote score.
+ */
+export function buildDefaultPeerVoteTargets(
+  teamIds: readonly string[],
+  targetTeamId: string,
+  votedTeamIds: ReadonlySet<string>
+): string[] {
+  return teamIds.filter(
+    (teamId) => teamId !== targetTeamId && !votedTeamIds.has(teamId)
+  );
 }
 
 export function validateVoteSubmission(params: {

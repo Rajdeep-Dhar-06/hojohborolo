@@ -1,37 +1,21 @@
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
-import { DatabaseConfigError, getCollections } from "@/lib/db";
-import { isMemoryDbEnabled, memoryStore } from "@/lib/memoryStore";
-import { aggregateLeaderboard, type VoteRecord } from "@/lib/scoring";
-import type { LeaderboardResponse, TeamDTO } from "@/types/event";
+import { DatabaseConfigError } from "@/lib/db";
+import { aggregateLeaderboard } from "@/lib/scoring";
+import { getEventSnapshot } from "@/lib/stateBuilder";
+import type { LeaderboardResponse } from "@/types/event";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
-    const session = await getSession();
+    const [session, snapshot] = await Promise.all([
+      getSession(),
+      getEventSnapshot(),
+    ]);
 
-    if (isMemoryDbEnabled()) {
-      return NextResponse.json(memoryStore.getLeaderboard(session), {
-        headers: { "Cache-Control": "no-store" },
-      });
-    }
-
-    const {
-      stageState: stageCol,
-      teams: teamsCol,
-      votes: votesCol,
-    } = await getCollections();
-
-    const stage = await stageCol.findOne(
-      { _id: 1 },
-      { projection: { leaderboardPublic: 1, updatedAt: 1 } }
-    );
-
-    const isPublic = Boolean(stage?.leaderboardPublic);
-    const updatedAt = stage?.updatedAt
-      ? new Date(stage.updatedAt).toISOString()
-      : new Date().toISOString();
+    const isPublic = snapshot.stageState.leaderboardPublic;
+    const updatedAt = snapshot.stageState.updatedAt;
 
     if (session?.role !== "admin" && !isPublic) {
       const locked: LeaderboardResponse = {
@@ -44,44 +28,7 @@ export async function GET() {
       });
     }
 
-    const [teamDocs, voteDocs] = await Promise.all([
-      teamsCol.find({}).sort({ teamNumber: 1 }).toArray(),
-      votesCol
-        .find(
-          {},
-          {
-            projection: {
-              targetTeamId: 1,
-              voterKey: 1,
-              voterRole: 1,
-              voterTeamId: 1,
-              score: 1,
-            },
-          }
-        )
-        .toArray(),
-    ]);
-
-    const teams: TeamDTO[] = teamDocs.map((t) => ({
-      id: t._id,
-      teamNumber: Number(t.teamNumber),
-      name: t.name,
-      projectTitle: t.projectTitle,
-      hasPresented: Boolean(t.hasPresented),
-      presentedAt: t.presentedAt
-        ? new Date(t.presentedAt).toISOString()
-        : null,
-    }));
-
-    const votes: VoteRecord[] = voteDocs.map((v) => ({
-      targetTeamId: v.targetTeamId,
-      voterKey: v.voterKey,
-      voterRole: v.voterRole,
-      voterTeamId: v.voterTeamId,
-      score: Number(v.score),
-    }));
-
-    const entries = aggregateLeaderboard(teams, votes);
+    const entries = aggregateLeaderboard(snapshot.teams, snapshot.voteRecords);
 
     const response: LeaderboardResponse = {
       public: isPublic,

@@ -8,7 +8,12 @@ import { CountdownDisplay } from "@/components/CountdownDisplay";
 import { LeaderboardTable } from "@/components/LeaderboardTable";
 import { VoteCounterBar } from "@/components/VoteCounterBar";
 import { Badge, Button, Card, CardHeader, Notice, Tabs } from "@/components/ui";
-import { MAX_PEER_SCORE, MIN_SCORE } from "@/config/event";
+import {
+  DEFAULT_MISSED_PEER_SCORE,
+  MAX_PEER_SCORE,
+  MIN_SCORE,
+  TOTAL_TEAMS,
+} from "@/config/event";
 import { useLiveEvent } from "@/hooks/useLiveEvent";
 import type { LeaderboardResponse, UserSession } from "@/types/event";
 
@@ -93,12 +98,15 @@ export default function VotePage() {
     const targetId = state?.stageState.currentTeamId ?? null;
     if (targetId !== lastSyncedTargetId) {
       setLastSyncedTargetId(targetId);
-      setSelectedScore(state?.myVote?.score ?? null);
+      setSelectedScore(
+        state?.myVote && !state.myVote.isDefault ? state.myVote.score : null
+      );
       setVoteFeedback(null);
       return;
     }
     if (
       state?.myVote &&
+      !state.myVote.isDefault &&
       state.myVote.targetTeamId === targetId &&
       selectedScore === null
     ) {
@@ -179,7 +187,7 @@ export default function VotePage() {
     return (
       <div className="min-h-screen">
         <BrandHeader user={user} connectionMode={connectionMode} />
-        <main className="mx-auto max-w-2xl px-4 py-20 text-center text-sm text-[#8A8C8F]">
+        <main className="mx-auto max-w-2xl px-4 py-20 text-center text-sm text-[#8A8C8F] dark:text-[#7E8480]">
           Loading…
         </main>
       </div>
@@ -192,6 +200,9 @@ export default function VotePage() {
   const hasVotedForCurrent = Boolean(
     state?.myVote && currentTeam && state.myVote.targetTeamId === currentTeam.id
   );
+  const isDefaultedVote = Boolean(
+    hasVotedForCurrent && state?.myVote?.isDefault
+  );
   const isPublic = Boolean(state?.stageState.leaderboardPublic);
 
   return (
@@ -199,11 +210,19 @@ export default function VotePage() {
       <BrandHeader user={user} connectionMode={connectionMode} />
 
       <main className="mx-auto max-w-2xl px-4 pb-16 pt-8 sm:px-6">
-        <div>
-          <p className="text-xs text-[#8A8C8F]">Signed in as</p>
-          <h1 className="mt-0.5 text-xl font-semibold tracking-tight text-[#17181A]">
-            {myTeam ? myTeam.name : user?.displayName}
-          </h1>
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <p className="text-xs text-[#8A8C8F] dark:text-[#7E8480]">
+              {myTeam ? `Team ${myTeam.teamNumber} · Signed in` : "Signed in as"}
+            </p>
+            <h1 className="mt-0.5 text-xl font-semibold tracking-tight text-[#17181A] dark:text-[#F2F2EE]">
+              {myTeam ? myTeam.name : user?.displayName}
+            </h1>
+          </div>
+          <p className="text-sm text-[#6B6D70] dark:text-[#9CA19D]">
+            <span className="font-mono tabular-nums">{presentedCount}</span> of{" "}
+            {state?.teams.length ?? TOTAL_TEAMS} teams presented
+          </p>
         </div>
 
         <Tabs<VoteTab>
@@ -211,7 +230,7 @@ export default function VotePage() {
           value={activeTab}
           onChange={setActiveTab}
           tabs={[
-            { id: "podium", label: "Live stage" },
+            { id: "podium", label: "Stage" },
             {
               id: "leaderboard",
               label: "Leaderboard",
@@ -226,30 +245,31 @@ export default function VotePage() {
           {activeTab === "podium" ? (
             !currentTeam || effectivePhase === "idle" ? (
               <Card className="px-6 py-14 text-center">
-                <p className="text-sm font-medium text-[#17181A]">
-                  No team on stage
+                <p className="text-sm font-medium text-[#17181A] dark:text-[#F2F2EE]">
+                  Awaiting next presentation
                 </p>
-                <p className="mx-auto mt-1 max-w-sm text-sm text-[#6B6D70]">
-                  This page updates automatically when the next presentation
-                  begins.
+                <p className="mx-auto mt-1 max-w-sm text-sm text-[#6B6D70] dark:text-[#9CA19D]">
+                  This page updates automatically as soon as the next team
+                  takes the stage.
                 </p>
-                <p className="mt-5 font-mono text-xs tabular-nums text-[#8A8C8F]">
-                  {presentedCount} of {state?.teams.length ?? 20} teams presented
+                <p className="mt-5 font-mono text-xs tabular-nums text-[#8A8C8F] dark:text-[#7E8480]">
+                  {presentedCount} of {state?.teams.length ?? TOTAL_TEAMS} teams
+                  presented
                 </p>
               </Card>
             ) : (
               <>
                 <Card>
-                  <div className="border-b border-[#EEECE6] px-5 py-4">
-                    <p className="text-xs text-[#8A8C8F]">
+                  <div className="border-b border-[#EEECE6] px-5 py-4 dark:border-[#262B28]">
+                    <p className="text-xs text-[#8A8C8F] dark:text-[#7E8480]">
                       On stage · Team {currentTeam.teamNumber}
                     </p>
-                    <h2 className="mt-0.5 text-lg font-semibold text-[#17181A]">
+                    <h2 className="mt-0.5 text-lg font-semibold text-[#17181A] dark:text-[#F2F2EE]">
                       {currentTeam.name}
                     </h2>
                     {currentTeam.projectTitle &&
                       currentTeam.projectTitle !== "TBA" && (
-                        <p className="mt-0.5 text-sm text-[#6B6D70]">
+                        <p className="mt-0.5 text-sm text-[#6B6D70] dark:text-[#9CA19D]">
                           {currentTeam.projectTitle}
                         </p>
                       )}
@@ -261,34 +281,51 @@ export default function VotePage() {
                       totalDurationMs={state?.stageState.timerDurationMs ?? 0}
                       isPaused={Boolean(state?.stageState.isPaused)}
                       size="lg"
+                      viewerRole="team"
                     />
                   </div>
-                  <div className="border-t border-[#EEECE6] px-5 py-4">
+                  <div className="border-t border-[#EEECE6] px-5 py-4 dark:border-[#262B28]">
                     <VoteCounterBar progress={currentProgress} />
                   </div>
                 </Card>
 
                 {effectivePhase === "presenting" && (
-                  <Notice title="Presentation in progress">
-                    Voting opens when the presentation ends.
+                  <Notice
+                    title={
+                      remainingMs <= 0
+                        ? "Presentation time elapsed"
+                        : "Presentation in progress"
+                    }
+                  >
+                    {remainingMs <= 0
+                      ? "Waiting for the Organising Committee to open the voting window."
+                      : "Scoring will open once the Organising Committee opens the voting window."}
                   </Notice>
                 )}
 
                 {effectivePhase === "voting" && isMyTeamOnPodium && (
                   <Notice title="Your team is presenting">
-                    Teams can&apos;t score their own project. Scores from the
-                    other teams appear in the counter above.
+                    Teams cannot score their own project. Incoming peer and
+                    committee counts are shown above.
                   </Notice>
                 )}
 
                 {effectivePhase === "voting" && !isMyTeamOnPodium && (
                   <Card>
                     <CardHeader
-                      title={`Your score for ${currentTeam.name}`}
-                      description="Tap a score (0 to 10) to save immediately · editable until voting closes"
+                      title={`Evaluate ${currentTeam.name}`}
+                      description={
+                        isDefaultedVote
+                          ? `Default score of ${DEFAULT_MISSED_PEER_SCORE} applied on prior close · select any score (0–10) to replace it`
+                          : `Select a score from 0 to 10 to submit immediately · unsubmitted scores default to ${DEFAULT_MISSED_PEER_SCORE} on close`
+                      }
                       action={
                         submittingVote ? (
                           <Badge tone="neutral">Saving…</Badge>
+                        ) : isDefaultedVote && state?.myVote ? (
+                          <Badge tone="warning">
+                            Default {state.myVote.score}
+                          </Badge>
                         ) : hasVotedForCurrent && state?.myVote ? (
                           <Badge tone="success">
                             <Check className="h-3 w-3" />
@@ -300,7 +337,7 @@ export default function VotePage() {
                     <div className="space-y-4 px-5 py-5">
                       {state?.stageState.isPaused ? (
                         <Notice tone="danger">
-                          Voting is paused by the organising committee.
+                          Voting is paused by the Organising Committee.
                         </Notice>
                       ) : (
                         <>
@@ -311,6 +348,10 @@ export default function VotePage() {
                           >
                             {SCORE_OPTIONS.map((val) => {
                               const isPicked = selectedScore === val;
+                              const isDefaultHint =
+                                isDefaultedVote &&
+                                selectedScore === null &&
+                                val === DEFAULT_MISSED_PEER_SCORE;
                               return (
                                 <button
                                   key={val}
@@ -322,10 +363,12 @@ export default function VotePage() {
                                     setSelectedScore(val);
                                     void handleVoteSubmit(val);
                                   }}
-                                  className={`h-12 rounded-md border font-mono text-base font-medium tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1B5E37]/30 ${
+                                  className={`h-12 rounded-md border font-mono text-base font-medium tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1B5E37]/30 dark:focus-visible:ring-[#49B977]/40 ${
                                     isPicked
-                                      ? "border-[#1B5E37] bg-[#1B5E37] text-white"
-                                      : "border-[#E2E0D9] bg-white text-[#17181A] hover:border-[#1B5E37]/50 hover:bg-[#F3F8F5]"
+                                      ? "border-[#1B5E37] bg-[#1B5E37] text-white dark:border-[#257A49] dark:bg-[#257A49]"
+                                      : isDefaultHint
+                                      ? "border-dashed border-[#D9A800] bg-[#FFFDF7] text-[#7A5B00] hover:border-[#1B5E37] hover:bg-[#F3F8F5] hover:text-[#17181A] dark:border-[#E9C53A]/70 dark:bg-[#211E13] dark:text-[#F3CE5A] dark:hover:border-[#49B977] dark:hover:bg-[#193525]"
+                                      : "border-[#E2E0D9] bg-white text-[#17181A] hover:border-[#1B5E37]/50 hover:bg-[#F3F8F5] dark:border-[#2E3430] dark:bg-[#141715] dark:text-[#F2F2EE] dark:hover:border-[#49B977]/60 dark:hover:bg-[#193525]"
                                   }`}
                                 >
                                   {val}
@@ -367,35 +410,37 @@ export default function VotePage() {
                 )}
 
                 {effectivePhase === "closed" && (
-                  <Notice title={`Voting closed for ${currentTeam.name}`}>
+                  <Notice title={`Scoring closed · ${currentTeam.name}`}>
                     {isMyTeamOnPodium
-                      ? "Thanks for presenting. The next team will be called shortly."
+                      ? "Presentation complete. Please stand by for the next team announcement."
+                      : isDefaultedVote && state?.myVote
+                      ? `No score was submitted — default score of ${state.myVote.score}/${MAX_PEER_SCORE} was applied.`
                       : hasVotedForCurrent && state?.myVote
-                      ? `Your score of ${state.myVote.score}/${MAX_PEER_SCORE} was recorded.`
-                      : "Your team did not submit a score in this window."}
+                      ? `Your score of ${state.myVote.score}/${MAX_PEER_SCORE} has been recorded.`
+                      : "Voting is closed for this round."}
                   </Notice>
                 )}
               </>
             )
           ) : !isPublic ? (
             <Card className="px-6 py-14 text-center">
-              <p className="text-sm font-medium text-[#17181A]">
-                Leaderboard not yet published
+              <p className="text-sm font-medium text-[#17181A] dark:text-[#F2F2EE]">
+                Standings not yet published
               </p>
-              <p className="mx-auto mt-1 max-w-sm text-sm text-[#6B6D70]">
-                Standings are visible to the organising committee until the
-                official reveal. This tab updates automatically.
+              <p className="mx-auto mt-1 max-w-sm text-sm text-[#6B6D70] dark:text-[#9CA19D]">
+                Official standings remain private to the Organising Committee
+                until published. This tab updates automatically.
               </p>
             </Card>
           ) : (
             <>
               <div className="flex items-end justify-between gap-4">
                 <div>
-                  <h2 className="text-sm font-semibold text-[#17181A]">
-                    Standings
+                  <h2 className="text-sm font-semibold text-[#17181A] dark:text-[#F2F2EE]">
+                    Official standings
                   </h2>
-                  <p className="text-[13px] text-[#6B6D70]">
-                    Organising committee (60) + peer voting (190)
+                  <p className="text-[13px] text-[#6B6D70] dark:text-[#9CA19D]">
+                    Organising Committee (60) + Peer Evaluation (190)
                   </p>
                 </div>
                 <Button

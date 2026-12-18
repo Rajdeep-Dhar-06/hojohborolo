@@ -2,9 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { setSessionCookie } from "@/lib/auth";
 import { DatabaseConfigError, getCollections } from "@/lib/db";
-import { isMemoryDbEnabled, memoryStore } from "@/lib/memoryStore";
 import { constantTimeEqual, createRateLimiter } from "@/lib/session";
-import type { UserRole, UserSession } from "@/types/event";
+import type { UserSession } from "@/types/event";
 
 export const dynamic = "force-dynamic";
 
@@ -17,14 +16,6 @@ const loginLimiter = createRateLimiter({
   windowMs: 5 * 60 * 1000,
   maxAttempts: 15,
 });
-
-interface AccountLookup {
-  email: string;
-  role: UserRole;
-  displayName: string;
-  teamId: string | null;
-  accessCode: string;
-}
 
 export async function POST(req: NextRequest) {
   try {
@@ -53,31 +44,8 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    let account: AccountLookup | null = null;
-    if (isMemoryDbEnabled()) {
-      const mem = memoryStore.findAccount(email);
-      if (mem) {
-        account = {
-          email: mem.email,
-          role: mem.role,
-          displayName: mem.display_name,
-          teamId: mem.team_id,
-          accessCode: mem.access_code,
-        };
-      }
-    } else {
-      const { accounts } = await getCollections();
-      const doc = await accounts.findOne({ email });
-      if (doc) {
-        account = {
-          email: doc.email,
-          role: doc.role,
-          displayName: doc.displayName,
-          teamId: doc.teamId ?? null,
-          accessCode: doc.accessCode,
-        };
-      }
-    }
+    const { accounts } = await getCollections();
+    const account = await accounts.findOne({ email });
 
     if (!account || !constantTimeEqual(accessCode, account.accessCode.trim())) {
       return NextResponse.json(
@@ -92,7 +60,7 @@ export async function POST(req: NextRequest) {
       email: account.email,
       role: account.role,
       displayName: account.displayName,
-      teamId: account.teamId,
+      teamId: account.teamId ?? null,
     };
 
     await setSessionCookie(user);

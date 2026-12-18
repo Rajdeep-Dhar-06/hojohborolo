@@ -62,9 +62,11 @@ async function main() {
           timerEndsAt: null,
           remainingMsWhenPaused: null,
           isPaused: false,
-          autoOpenVoting: true,
           leaderboardPublic: false,
           updatedAt: new Date(),
+        },
+        $unset: {
+          autoOpenVoting: "",
         },
       },
       { upsert: true }

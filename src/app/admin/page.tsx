@@ -32,10 +32,17 @@ import {
   CardHeader,
   ConfirmDialog,
   Notice,
-  Switch,
   Tabs,
 } from "@/components/ui";
-import { MAX_ADMIN_SCORE, MIN_SCORE, TOTAL_TEAMS } from "@/config/event";
+import {
+  MAX_ADMIN_SCORE,
+  MAX_GRAND_TOTAL,
+  MAX_OC_TOTAL,
+  MAX_PEER_SCORE,
+  MAX_PEER_TOTAL,
+  MIN_SCORE,
+  TOTAL_TEAMS,
+} from "@/config/event";
 import { useLiveEvent } from "@/hooks/useLiveEvent";
 import type {
   AdminAuditResponse,
@@ -62,7 +69,7 @@ function ControlGroup({
 }) {
   return (
     <div className="flex flex-col gap-2">
-      <span className="text-[11px] font-medium uppercase tracking-wider text-[#8A8C8F]">
+      <span className="text-[11px] font-medium uppercase tracking-wider text-[#8A8C8F] dark:text-[#7E8480]">
         {label}
       </span>
       <div className="flex flex-wrap gap-2">{children}</div>
@@ -76,8 +83,8 @@ export default function AdminPage() {
   const [authChecked, setAuthChecked] = useState(false);
   const [activeTab, setActiveTab] = useState<AdminTab>("stage");
 
-  const [ocScore, setOcScore] = useState<number>(20);
   const [scoreTargetTeamId, setScoreTargetTeamId] = useState<string>("");
+  const [ocScore, setOcScore] = useState<number>(20);
   const lastPodiumTeamIdRef = useRef<string | null>(null);
   const hydratedScoreTargetRef = useRef<string | null>(null);
   const hydratedSavedValueRef = useRef<number | null>(null);
@@ -97,9 +104,6 @@ export default function AdminPage() {
     null
   );
   const [audit, setAudit] = useState<AdminAuditResponse | null>(null);
-
-  const autoOpenFiredKeyRef = useRef<string | null>(null);
-  const autoCloseFiredKeyRef = useRef<string | null>(null);
 
   const {
     state,
@@ -153,8 +157,11 @@ export default function AdminPage() {
     }
   }, [state?.stageState.currentTeamId, state?.teams, scoreTargetTeamId]);
 
+  const adminFetchInFlightRef = useRef(false);
+
   const fetchAdminData = useCallback(async () => {
-    if (!authChecked) return;
+    if (!authChecked || adminFetchInFlightRef.current) return;
+    adminFetchInFlightRef.current = true;
     try {
       const [lbRes, auditRes] = await Promise.all([
         fetch("/api/leaderboard", { cache: "no-store" }),
@@ -168,18 +175,10 @@ export default function AdminPage() {
       }
     } catch {
       // Ignore transient refresh failure
+    } finally {
+      adminFetchInFlightRef.current = false;
     }
   }, [authChecked]);
-
-  useEffect(() => {
-    void fetchAdminData();
-  }, [
-    fetchAdminData,
-    state?.stageState.updatedAt,
-    state?.stageState.currentTeamId,
-    state?.stageState.phase,
-    activeTab,
-  ]);
 
   const currentTeamId = state?.stageState.currentTeamId ?? null;
   const currentProgress = currentTeamId
@@ -187,12 +186,20 @@ export default function AdminPage() {
     : null;
   const peerVotesCount = currentProgress?.peerVotesCount ?? 0;
   const adminVotesCount = currentProgress?.adminVotesCount ?? 0;
+  const progressUpdatedAt = currentProgress?.updatedAt ?? "";
 
   useEffect(() => {
-    if (currentTeamId) {
-      void fetchAdminData();
-    }
-  }, [peerVotesCount, adminVotesCount, currentTeamId, fetchAdminData]);
+    void fetchAdminData();
+  }, [
+    fetchAdminData,
+    state?.stageState.updatedAt,
+    currentTeamId,
+    state?.stageState.phase,
+    peerVotesCount,
+    adminVotesCount,
+    progressUpdatedAt,
+    activeTab,
+  ]);
 
   const dispatchStageAction = useCallback(
     async (
@@ -213,6 +220,8 @@ export default function AdminPage() {
             type: "error",
             text: data?.error || "Stage action failed.",
           });
+          await refresh();
+          await fetchAdminData();
           return false;
         }
         if (successText) {
@@ -233,83 +242,6 @@ export default function AdminPage() {
     },
     [refresh, fetchAdminData]
   );
-
-  const stagePhase = state?.stageState.phase ?? null;
-  const stageIsPaused = Boolean(state?.stageState.isPaused);
-  const stageAutoOpen = Boolean(state?.stageState.autoOpenVoting);
-  const stageTimerEndsAt = state?.stageState.timerEndsAt ?? null;
-  const isTimerExpired = remainingMs <= 0;
-
-  // Automatic transition 1: presentation -> voting when auto-open is on
-  useEffect(() => {
-    if (!authChecked) return;
-    if (
-      stagePhase === "presenting" &&
-      !stageIsPaused &&
-      stageAutoOpen &&
-      currentTeamId &&
-      stageTimerEndsAt &&
-      isTimerExpired
-    ) {
-      const key = `${currentTeamId}:${stageTimerEndsAt}`;
-      if (autoOpenFiredKeyRef.current !== key) {
-        autoOpenFiredKeyRef.current = key;
-        void dispatchStageAction({
-          action: "start_voting",
-          expectedPhase: "presenting",
-          expectedTeamId: currentTeamId,
-        }).then((ok) => {
-          if (!ok && autoOpenFiredKeyRef.current === key) {
-            autoOpenFiredKeyRef.current = null;
-          }
-        });
-      }
-    }
-  }, [
-    authChecked,
-    stagePhase,
-    stageIsPaused,
-    stageAutoOpen,
-    currentTeamId,
-    stageTimerEndsAt,
-    isTimerExpired,
-    dispatchStageAction,
-  ]);
-
-  // Automatic transition 2: voting -> closed (2.4s after 0:00 so grace-window votes land)
-  useEffect(() => {
-    if (!authChecked) return;
-    if (
-      stagePhase === "voting" &&
-      !stageIsPaused &&
-      currentTeamId &&
-      stageTimerEndsAt &&
-      isTimerExpired
-    ) {
-      const key = `${currentTeamId}:${stageTimerEndsAt}`;
-      if (autoCloseFiredKeyRef.current === key) return;
-      const timer = setTimeout(() => {
-        autoCloseFiredKeyRef.current = key;
-        void dispatchStageAction({
-          action: "close_if_expired",
-          expectedTeamId: currentTeamId,
-        }).then((ok) => {
-          if (!ok && autoCloseFiredKeyRef.current === key) {
-            autoCloseFiredKeyRef.current = null;
-          }
-        });
-      }, 2400);
-      return () => clearTimeout(timer);
-    }
-  }, [
-    authChecked,
-    stagePhase,
-    stageIsPaused,
-    currentTeamId,
-    stageTimerEndsAt,
-    isTimerExpired,
-    dispatchStageAction,
-  ]);
 
   const currentTeam =
     state?.teams.find((t) => t.id === currentTeamId) ?? null;
@@ -333,7 +265,9 @@ export default function AdminPage() {
       setPendingConfirm({
         title: "Replace the team on stage?",
         description: `${currentTeam.name} is still ${
-          effectivePhase === "voting" ? "in its voting window" : "presenting"
+          effectivePhase === "voting"
+            ? "in its voting window (unsubmitted peer votes will default to 5)"
+            : "presenting"
         }. Starting ${team.name} now ends that round.`,
         confirmLabel: `Start ${team.name}`,
         tone: "danger",
@@ -364,14 +298,14 @@ export default function AdminPage() {
       dispatchStageAction(
         { action: "toggle_leaderboard", isPublic: nextPublic },
         nextPublic
-          ? "Leaderboard published to all teams and the stage display."
+          ? "Leaderboard published to all teams and the public results page."
           : "Leaderboard hidden. Only admins can see it."
       );
     if (nextPublic) {
       setPendingConfirm({
         title: "Publish the leaderboard?",
         description:
-          "All teams and the stage display will immediately see the current standings. You can hide it again later.",
+          "All teams and the public results page will immediately show the current standings. You can hide it again later.",
         confirmLabel: "Publish",
         tone: "primary",
         run,
@@ -473,8 +407,8 @@ export default function AdminPage() {
   if (!authChecked || loading) {
     return (
       <div className="min-h-screen">
-        <BrandHeader user={user} connectionMode={connectionMode} showStageLink />
-        <main className="mx-auto max-w-6xl px-4 py-20 text-center text-sm text-[#8A8C8F]">
+        <BrandHeader user={user} connectionMode={connectionMode} />
+        <main className="mx-auto max-w-6xl px-4 py-20 text-center text-sm text-[#8A8C8F] dark:text-[#7E8480]">
           Loading…
         </main>
       </div>
@@ -489,18 +423,24 @@ export default function AdminPage() {
     state?.teams.filter((t) => t.hasPresented).length ?? 0;
   const hasSavedOcScore = savedScoreForTarget !== null;
 
+  const liveOcSum =
+    audit?.adminChecklist.reduce((acc, a) => acc + (a.score ?? 0), 0) ?? 0;
+  const livePeerSum =
+    audit?.teamChecklist.reduce((acc, item) => acc + (item.score ?? 0), 0) ?? 0;
+  const liveTotalSum = liveOcSum + livePeerSum;
+
   return (
     <div className="min-h-screen">
-      <BrandHeader user={user} connectionMode={connectionMode} showStageLink />
+      <BrandHeader user={user} connectionMode={connectionMode} />
 
       <main className="mx-auto max-w-6xl px-4 pb-16 pt-8 sm:px-6">
         {/* Page header */}
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h1 className="text-xl font-semibold tracking-tight text-[#17181A]">
-              Judging console
+            <h1 className="text-xl font-semibold tracking-tight text-[#17181A] dark:text-[#F2F2EE]">
+              Judging Console
             </h1>
-            <p className="mt-0.5 text-sm text-[#6B6D70]">
+            <p className="mt-0.5 text-sm text-[#6B6D70] dark:text-[#9CA19D]">
               <span className="font-mono tabular-nums">{presentedCount}</span> of{" "}
               {state?.teams.length ?? TOTAL_TEAMS} teams presented
             </p>
@@ -556,9 +496,13 @@ export default function AdminPage() {
               <Download className="h-3.5 w-3.5" />
               Export CSV
             </a>
+            <span
+              aria-hidden="true"
+              className="hidden h-5 w-px bg-[#E6E4DE] dark:bg-[#2A2F2C] sm:inline-block"
+            />
             <Button
               size="sm"
-              variant="danger"
+              variant="dangerOutline"
               disabled={actionBusy}
               onClick={requestResetAll}
             >
@@ -574,7 +518,7 @@ export default function AdminPage() {
           onChange={setActiveTab}
           tabs={[
             { id: "stage", label: "Stage" },
-            { id: "leaderboard", label: "Leaderboard & audit" },
+            { id: "leaderboard", label: "Leaderboard" },
           ]}
         />
 
@@ -590,29 +534,25 @@ export default function AdminPage() {
         {activeTab === "stage" ? (
           <div className="mt-6 grid gap-6 lg:grid-cols-12">
             {/* Main column */}
-            <div className="space-y-6 lg:col-span-8">
+            <div className="space-y-6 lg:col-span-7">
               <Card>
-                <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#EEECE6] px-5 py-4">
+                <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#EEECE6] px-5 py-4 dark:border-[#262B28]">
                   <div className="min-w-0">
-                    <p className="text-xs text-[#8A8C8F]">
+                    <p className="text-xs text-[#8A8C8F] dark:text-[#7E8480]">
                       On stage
                       {currentTeam ? ` · Team ${currentTeam.teamNumber}` : ""}
                     </p>
-                    <h2 className="mt-0.5 truncate text-lg font-semibold text-[#17181A]">
+                    <h2 className="mt-0.5 truncate text-lg font-semibold text-[#17181A] dark:text-[#F2F2EE]">
                       {currentTeam ? currentTeam.name : "No team on stage"}
                     </h2>
+                    {currentTeam?.projectTitle &&
+                      currentTeam.projectTitle !== "TBA" && (
+                        <p className="mt-0.5 truncate text-sm text-[#6B6D70] dark:text-[#9CA19D]">
+                          {currentTeam.projectTitle}
+                        </p>
+                      )}
                   </div>
-                  <Switch
-                    label="Auto-open voting at 0:00"
-                    checked={Boolean(stage?.autoOpenVoting)}
-                    disabled={actionBusy}
-                    onChange={(enabled) =>
-                      void dispatchStageAction({
-                        action: "toggle_auto_open",
-                        enabled,
-                      })
-                    }
-                  />
+                  <Badge tone="neutral">Manual controls</Badge>
                 </div>
 
                 <div className="px-5 py-6">
@@ -621,14 +561,15 @@ export default function AdminPage() {
                     remainingMs={remainingMs}
                     totalDurationMs={stage?.timerDurationMs ?? 0}
                     isPaused={Boolean(stage?.isPaused)}
+                    viewerRole="admin"
                   />
                 </div>
 
-                <div className="border-t border-[#EEECE6] px-5 py-4">
+                <div className="border-t border-[#EEECE6] px-5 py-4 dark:border-[#262B28]">
                   <VoteCounterBar progress={currentProgress} />
                 </div>
 
-                <div className="flex flex-wrap gap-x-8 gap-y-4 rounded-b-lg border-t border-[#EEECE6] bg-[#FAFAF8] px-5 py-4">
+                <div className="flex flex-wrap gap-x-8 gap-y-4 border-t border-[#EEECE6] bg-[#FAFAF8] px-5 py-4 dark:border-[#262B28] dark:bg-[#141715]">
                   <ControlGroup label="Timer">
                     {stage?.isPaused ? (
                       <Button
@@ -687,7 +628,9 @@ export default function AdminPage() {
                       <Button
                         size="sm"
                         variant={
-                          effectivePhase === "presenting" ? "primary" : "secondary"
+                          effectivePhase === "presenting"
+                            ? "primary"
+                            : "secondary"
                         }
                         disabled={
                           actionBusy ||
@@ -708,10 +651,11 @@ export default function AdminPage() {
                       size="sm"
                       variant="danger"
                       disabled={actionBusy || effectivePhase !== "voting"}
+                      title="Closes voting and assigns default score 5 to teams that did not vote"
                       onClick={() =>
                         void dispatchStageAction(
                           { action: "force_close" },
-                          "Voting closed."
+                          "Voting closed. Any missed peer votes defaulted to 5."
                         )
                       }
                     >
@@ -741,22 +685,22 @@ export default function AdminPage() {
               <Card>
                 <CardHeader
                   title="Team queue"
-                  description="Start a team's 3-minute presentation on every screen."
+                  description="Start a team's 3-minute presentation."
                 />
-                <ul className="max-h-[560px] divide-y divide-[#EEECE6] overflow-y-auto">
+                <ul className="divide-y divide-[#EEECE6] dark:divide-[#262B28]">
                   {state?.teams.map((team) => {
                     const isCurrent = team.id === currentTeamId;
                     return (
                       <li
                         key={team.id}
                         className={`flex items-center gap-4 px-5 py-2.5 ${
-                          isCurrent ? "bg-[#FAFAF8]" : ""
+                          isCurrent ? "bg-[#FAFAF8] dark:bg-[#1E2220]" : ""
                         }`}
                       >
-                        <span className="w-6 shrink-0 font-mono text-xs tabular-nums text-[#A3A5A8]">
+                        <span className="w-6 shrink-0 font-mono text-xs tabular-nums text-[#A3A5A8] dark:text-[#6E7370]">
                           {String(team.teamNumber).padStart(2, "0")}
                         </span>
-                        <span className="min-w-0 flex-1 truncate text-sm text-[#17181A]">
+                        <span className="min-w-0 flex-1 truncate text-sm text-[#17181A] dark:text-[#F2F2EE]">
                           {team.name}
                         </span>
                         {isCurrent ? (
@@ -768,7 +712,11 @@ export default function AdminPage() {
                         )}
                         <Button
                           size="sm"
-                          variant={team.hasPresented || isCurrent ? "ghost" : "secondary"}
+                          variant={
+                            team.hasPresented || isCurrent
+                              ? "ghost"
+                              : "secondary"
+                          }
                           disabled={actionBusy || isCurrent}
                           onClick={() => requestPresent(team.id)}
                           className="w-[92px]"
@@ -782,12 +730,12 @@ export default function AdminPage() {
               </Card>
             </div>
 
-            {/* Side column */}
-            <div className="space-y-6 lg:col-span-4">
+            {/* Side column: OC Score + Live Per-Team Scores Feed */}
+            <div className="space-y-6 lg:col-span-5">
               <Card>
                 <CardHeader
-                  title="Your score"
-                  description={`Organising committee · ${MIN_SCORE}–${MAX_ADMIN_SCORE} · editable anytime`}
+                  title="Committee evaluation"
+                  description={`Organising Committee · ${MIN_SCORE}–${MAX_ADMIN_SCORE} · editable anytime`}
                   action={
                     hasSavedOcScore && savedScoreForTarget !== null ? (
                       <Badge tone="success">
@@ -801,7 +749,7 @@ export default function AdminPage() {
                   <div>
                     <label
                       htmlFor="oc-score-team"
-                      className="block text-[11px] font-medium uppercase tracking-wider text-[#8A8C8F]"
+                      className="block text-[11px] font-medium uppercase tracking-wider text-[#8A8C8F] dark:text-[#7E8480]"
                     >
                       Team to score
                     </label>
@@ -809,12 +757,16 @@ export default function AdminPage() {
                       id="oc-score-team"
                       value={scoreTargetTeamId}
                       onChange={(e) => setScoreTargetTeamId(e.target.value)}
-                      className="mt-1.5 h-9 w-full rounded-md border border-[#DCDAD3] bg-white px-2.5 text-sm text-[#17181A] outline-none transition focus:border-[#1B5E37] focus:ring-2 focus:ring-[#1B5E37]/15"
+                      className="mt-1.5 h-9 w-full rounded-md border border-[#DCDAD3] bg-white px-2.5 text-sm text-[#17181A] outline-none transition focus:border-[#1B5E37] focus:ring-2 focus:ring-[#1B5E37]/15 dark:border-[#2E3430] dark:bg-[#141715] dark:text-[#F2F2EE] dark:focus:border-[#49B977] dark:focus:ring-[#49B977]/20"
                     >
                       {state?.teams.map((t) => {
                         const saved = myAdminScoreByTeam.get(t.id);
                         return (
-                          <option key={t.id} value={t.id}>
+                          <option
+                            key={t.id}
+                            value={t.id}
+                            className="bg-white text-[#17181A] dark:bg-[#191C1A] dark:text-[#F2F2EE]"
+                          >
                             {String(t.teamNumber).padStart(2, "0")} · {t.name}
                             {t.id === currentTeamId ? " (On stage)" : ""}
                             {saved !== undefined
@@ -852,9 +804,9 @@ export default function AdminPage() {
                             );
                           }
                         }}
-                        className="w-20 bg-transparent text-right font-mono text-4xl font-semibold tabular-nums text-[#17181A] outline-none"
+                        className="w-20 bg-transparent text-right font-mono text-4xl font-semibold tabular-nums text-[#17181A] outline-none dark:text-[#F2F2EE]"
                       />
-                      <span className="font-mono text-lg text-[#A3A5A8]">
+                      <span className="font-mono text-lg text-[#A3A5A8] dark:text-[#6E7370]">
                         /{MAX_ADMIN_SCORE}
                       </span>
                     </div>
@@ -881,7 +833,7 @@ export default function AdminPage() {
                       onChange={(e) => setOcScore(Number(e.target.value))}
                       className="w-full"
                     />
-                    <div className="mt-1 flex justify-between font-mono text-[11px] text-[#A3A5A8]">
+                    <div className="mt-1 flex justify-between font-mono text-[11px] text-[#A3A5A8] dark:text-[#6E7370]">
                       <span>0</span>
                       <span>15</span>
                       <span>30</span>
@@ -905,38 +857,83 @@ export default function AdminPage() {
 
               <Card>
                 <CardHeader
-                  title="Submissions"
+                  title="Live submissions"
                   description={
-                    currentTeam ? `For ${currentTeam.name}` : "No team on stage"
+                    currentTeam
+                      ? `Incoming evaluations for ${currentTeam.name}`
+                      : "No team on stage"
+                  }
+                  action={
+                    currentTeam ? (
+                      <span className="font-mono text-xs font-semibold tabular-nums text-[#1B5E37] dark:text-[#6FD898]">
+                        {liveTotalSum}/{MAX_GRAND_TOTAL}
+                      </span>
+                    ) : undefined
                   }
                 />
                 {!currentTeamId || !audit ? (
-                  <p className="px-5 py-5 text-sm text-[#6B6D70]">
-                    Put a team on stage to track who has scored.
+                  <p className="px-5 py-5 text-sm text-[#6B6D70] dark:text-[#9CA19D]">
+                    Select a team to view incoming committee and peer
+                    evaluations in real time.
                   </p>
                 ) : (
-                  <div className="space-y-5 px-5 py-5">
+                  <div className="divide-y divide-[#EEECE6] dark:divide-[#262B28]">
+                    <div className="grid grid-cols-3 divide-x divide-[#EEECE6] bg-[#FAFAF8] dark:divide-[#262B28] dark:bg-[#141715]">
+                      <div className="px-5 py-3">
+                        <p className="text-xs text-[#6B6D70] dark:text-[#9CA19D]">
+                          OC
+                        </p>
+                        <p className="mt-0.5 font-mono text-base font-semibold tabular-nums text-[#17181A] dark:text-[#F2F2EE]">
+                          {liveOcSum}
+                          <span className="text-xs font-normal text-[#A3A5A8] dark:text-[#6E7370]">
+                            /{MAX_OC_TOTAL}
+                          </span>
+                        </p>
+                      </div>
+                      <div className="px-5 py-3">
+                        <p className="text-xs text-[#6B6D70] dark:text-[#9CA19D]">
+                          Peer
+                        </p>
+                        <p className="mt-0.5 font-mono text-base font-semibold tabular-nums text-[#17181A] dark:text-[#F2F2EE]">
+                          {livePeerSum}
+                          <span className="text-xs font-normal text-[#A3A5A8] dark:text-[#6E7370]">
+                            /{MAX_PEER_TOTAL}
+                          </span>
+                        </p>
+                      </div>
+                      <div className="px-5 py-3">
+                        <p className="text-xs text-[#6B6D70] dark:text-[#9CA19D]">
+                          Total
+                        </p>
+                        <p className="mt-0.5 font-mono text-base font-semibold tabular-nums text-[#1B5E37] dark:text-[#6FD898]">
+                          {liveTotalSum}
+                          <span className="text-xs font-normal text-[#A3A5A8] dark:text-[#6E7370]">
+                            /{MAX_GRAND_TOTAL}
+                          </span>
+                        </p>
+                      </div>
+                    </div>
+
                     <div>
-                      <p className="text-[11px] font-medium uppercase tracking-wider text-[#8A8C8F]">
-                        Judges
-                      </p>
-                      <ul className="mt-2 divide-y divide-[#EEECE6]">
+                      <div className="flex items-center justify-between border-b border-[#EEECE6] bg-[#FAFAF8]/60 px-5 py-2 text-[11px] font-medium uppercase tracking-wider text-[#8A8C8F] dark:border-[#262B28] dark:bg-[#141715]/60 dark:text-[#7E8480]">
+                        <span>Judges</span>
+                        <span>0–{MAX_ADMIN_SCORE} each</span>
+                      </div>
+                      <ul className="divide-y divide-[#EEECE6] dark:divide-[#262B28]">
                         {audit.adminChecklist.map((a) => (
                           <li
                             key={a.email}
-                            className="flex items-center justify-between gap-3 py-2 text-sm"
+                            className="flex items-center justify-between gap-3 px-5 py-2.5 text-sm"
                           >
-                            <span className="truncate text-[#17181A]">
+                            <span className="truncate text-[#17181A] dark:text-[#F2F2EE]">
                               {a.displayName}
                             </span>
                             {a.status === "voted" ? (
-                              <span className="font-mono tabular-nums font-medium text-[#1B5E37]">
+                              <span className="shrink-0 font-mono text-sm font-semibold tabular-nums text-[#1B5E37] dark:text-[#6FD898]">
                                 {a.score}/{MAX_ADMIN_SCORE}
                               </span>
                             ) : (
-                              <span className="text-xs text-[#A3A5A8]">
-                                Pending
-                              </span>
+                              <Badge>Pending</Badge>
                             )}
                           </li>
                         ))}
@@ -944,42 +941,50 @@ export default function AdminPage() {
                     </div>
 
                     <div>
-                      <div className="flex items-center justify-between">
-                        <p className="text-[11px] font-medium uppercase tracking-wider text-[#8A8C8F]">
-                          Teams
-                        </p>
-                        <div className="flex items-center gap-3 text-[11px] text-[#8A8C8F]">
-                          <span className="inline-flex items-center gap-1">
-                            <span className="h-2 w-2 rounded-sm bg-[#1B5E37]" />
-                            Voted
-                          </span>
-                          <span className="inline-flex items-center gap-1">
-                            <span className="h-2 w-2 rounded-sm border border-[#D6D4CD]" />
-                            Pending
-                          </span>
-                        </div>
+                      <div className="flex items-center justify-between border-b border-[#EEECE6] bg-[#FAFAF8]/60 px-5 py-2 text-[11px] font-medium uppercase tracking-wider text-[#8A8C8F] dark:border-[#262B28] dark:bg-[#141715]/60 dark:text-[#7E8480]">
+                        <span>Peer teams</span>
+                        <span>0–{MAX_PEER_SCORE} · missed = 5</span>
                       </div>
-                      <div className="mt-2 grid grid-cols-5 gap-1.5">
+                      <ul className="divide-y divide-[#EEECE6] dark:divide-[#262B28]">
                         {audit.teamChecklist.map((item) => (
-                          <div
+                          <li
                             key={item.teamId}
-                            title={`${item.teamName} — ${
+                            className={`flex items-center gap-3 px-5 py-2.5 ${
                               item.status === "presenting"
-                                ? "on stage"
-                                : item.status
-                            }`}
-                            className={`flex h-9 items-center justify-center rounded-md font-mono text-xs tabular-nums ${
-                              item.status === "presenting"
-                                ? "bg-[#17181A] text-white"
-                                : item.status === "voted"
-                                ? "bg-[#1B5E37] font-medium text-white"
-                                : "border border-[#E6E4DE] text-[#8A8C8F]"
+                                ? "bg-[#FAFAF8] dark:bg-[#1E2220]"
+                                : ""
                             }`}
                           >
-                            {String(item.teamNumber).padStart(2, "0")}
-                          </div>
+                            <span className="w-6 shrink-0 font-mono text-xs tabular-nums text-[#A3A5A8] dark:text-[#6E7370]">
+                              {String(item.teamNumber).padStart(2, "0")}
+                            </span>
+                            <span className="min-w-0 flex-1 truncate text-sm text-[#17181A] dark:text-[#F2F2EE]">
+                              {item.teamName}
+                            </span>
+                            {item.status === "presenting" ? (
+                              <Badge tone="dark">On stage</Badge>
+                            ) : item.status === "voted" &&
+                              item.score !== null ? (
+                              <span className="flex shrink-0 items-center gap-2">
+                                {item.isDefault && (
+                                  <Badge tone="warning">Default</Badge>
+                                )}
+                                <span
+                                  className={`font-mono text-sm font-semibold tabular-nums ${
+                                    item.isDefault
+                                      ? "text-[#7A5B00] dark:text-[#F3CE5A]"
+                                      : "text-[#1B5E37] dark:text-[#6FD898]"
+                                  }`}
+                                >
+                                  {item.score}/{MAX_PEER_SCORE}
+                                </span>
+                              </span>
+                            ) : (
+                              <Badge>Pending</Badge>
+                            )}
+                          </li>
                         ))}
-                      </div>
+                      </ul>
                     </div>
                   </div>
                 )}
@@ -989,12 +994,12 @@ export default function AdminPage() {
         ) : (
           <div className="mt-6 space-y-4">
             <div>
-              <h2 className="text-sm font-semibold text-[#17181A]">
-                Live standings
+              <h2 className="text-sm font-semibold text-[#17181A] dark:text-[#F2F2EE]">
+                Current standings
               </h2>
-              <p className="text-[13px] text-[#6B6D70]">
-                Expand a row to see individual judge and peer scores. Only
-                admins can see this breakdown.
+              <p className="text-[13px] text-[#6B6D70] dark:text-[#9CA19D]">
+                Expand any row to review individual committee and peer
+                evaluations. Visible to administrators only.
               </p>
             </div>
             <LeaderboardTable

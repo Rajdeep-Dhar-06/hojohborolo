@@ -1,12 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/auth";
-import {
-  DatabaseConfigError,
-  getCollections,
-  type TeamDoc,
-  type VoteDoc,
-} from "@/lib/db";
-import { isMemoryDbEnabled, memoryStore } from "@/lib/memoryStore";
+import { DatabaseConfigError, type TeamDoc, type VoteDoc } from "@/lib/db";
+import { getEventSnapshot } from "@/lib/stateBuilder";
 import type {
   AdminAuditResponse,
   AdminChecklistItem,
@@ -21,33 +16,16 @@ export async function GET() {
     const auth = await requireAdmin();
     if (!auth.ok) return auth.response;
 
-    if (isMemoryDbEnabled()) {
-      return NextResponse.json(memoryStore.getAudit(), {
-        headers: { "Cache-Control": "no-store" },
-      });
-    }
+    const { stageState, teamDocs, adminDocs, activeVotes } =
+      await getEventSnapshot();
 
-    const {
-      stageState: stageCol,
-      teams: teamsCol,
-      accounts: accountsCol,
-      votes: votesCol,
-    } = await getCollections();
-
-    const [stageDoc, teamDocs, adminDocs, voteDocs] = await Promise.all([
-      stageCol.findOne({ _id: 1 }, { projection: { currentTeamId: 1 } }),
-      teamsCol.find({}).sort({ teamNumber: 1 }).toArray(),
-      accountsCol.find({ role: "admin" }).sort({ email: 1 }).toArray(),
-      votesCol.find({}).toArray(),
-    ]);
-
-    const currentTeamId = stageDoc?.currentTeamId ?? null;
+    const currentTeamId = stageState.currentTeamId;
     const teamById = new Map<string, TeamDoc>(teamDocs.map((t) => [t._id, t]));
     const adminDisplayByEmail = new Map<string, string>(
       adminDocs.map((a) => [a.email.toLowerCase(), a.displayName])
     );
 
-    const sortedVotes = [...voteDocs].sort((a, b) => {
+    const sortedVotes = [...activeVotes].sort((a, b) => {
       const targetNumA = teamById.get(a.targetTeamId)?.teamNumber ?? 999;
       const targetNumB = teamById.get(b.targetTeamId)?.teamNumber ?? 999;
       if (targetNumA !== targetNumB) return targetNumA - targetNumB;
@@ -92,6 +70,7 @@ export async function GET() {
         voterLabel,
         voterEmail: row.voterEmail,
         score: Number(row.score),
+        isDefault: Boolean(row.isDefault),
         updatedAt: new Date(row.updatedAt).toISOString(),
       };
     });
@@ -103,6 +82,8 @@ export async function GET() {
           teamNumber: Number(t.teamNumber),
           teamName: t.name,
           status: "presenting",
+          score: null,
+          isDefault: false,
           updatedAt: null,
         };
       }
@@ -112,6 +93,8 @@ export async function GET() {
         teamNumber: Number(t.teamNumber),
         teamName: t.name,
         status: found ? "voted" : "pending",
+        score: found ? Number(found.score) : null,
+        isDefault: Boolean(found?.isDefault),
         updatedAt: found ? new Date(found.updatedAt).toISOString() : null,
       };
     });

@@ -25,7 +25,6 @@ export interface StageStateDTO {
   timerEndsAt: string | null;
   remainingMsWhenPaused: number | null;
   isPaused: boolean;
-  autoOpenVoting: boolean;
   leaderboardPublic: boolean;
   updatedAt: string;
 }
@@ -40,6 +39,7 @@ export interface VoteProgressDTO {
 export interface MyVoteDTO {
   targetTeamId: string;
   score: number;
+  isDefault: boolean;
   updatedAt: string;
 }
 
@@ -78,6 +78,8 @@ export interface AuditChecklistItem {
   teamNumber: number;
   teamName: string;
   status: "presenting" | "voted" | "pending";
+  score: number | null;
+  isDefault: boolean;
   updatedAt: string | null;
 }
 
@@ -97,6 +99,7 @@ export interface DetailedVoteRow {
   voterLabel: string;
   voterEmail: string;
   score: number;
+  isDefault: boolean;
   updatedAt: string;
 }
 
