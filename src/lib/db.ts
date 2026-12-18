@@ -1,4 +1,11 @@
-import { Pool, type PoolClient, type QueryResult, type QueryResultRow } from "pg";
+import dns from "node:dns";
+import {
+  MongoClient,
+  type Collection,
+  type Db,
+  type MongoClientOptions,
+} from "mongodb";
+import type { StagePhase, UserRole } from "@/types/event";
 
 export class DatabaseConfigError extends Error {
   constructor(message: string) {
@@ -7,62 +14,158 @@ export class DatabaseConfigError extends Error {
   }
 }
 
-const globalForPg = globalThis as unknown as {
-  __hojohboroloPool?: Pool;
+export interface TeamDoc {
+  _id: string;
+  teamNumber: number;
+  name: string;
+  projectTitle: string;
+  hasPresented: boolean;
+  presentedAt: Date | null;
+}
+
+export interface AccountDoc {
+  _id: string;
+  email: string;
+  role: UserRole;
+  displayName: string;
+  teamId: string | null;
+  accessCode: string;
+}
+
+export interface StageStateDoc {
+  _id: number;
+  phase: StagePhase;
+  currentTeamId: string | null;
+  timerDurationMs: number;
+  timerEndsAt: Date | null;
+  remainingMsWhenPaused: number | null;
+  isPaused: boolean;
+  autoOpenVoting: boolean;
+  leaderboardPublic: boolean;
+  updatedAt: Date;
+}
+
+export interface VoteDoc {
+  targetTeamId: string;
+  voterKey: string;
+  voterRole: UserRole;
+  voterTeamId: string | null;
+  voterEmail: string;
+  score: number;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface TeamVoteProgressDoc {
+  _id: string;
+  teamId: string;
+  peerVotesCount: number;
+  adminVotesCount: number;
+  updatedAt: Date;
+}
+
+export interface MongoCollections {
+  teams: Collection<TeamDoc>;
+  accounts: Collection<AccountDoc>;
+  stageState: Collection<StageStateDoc>;
+  votes: Collection<VoteDoc>;
+  teamVoteProgress: Collection<TeamVoteProgressDoc>;
+}
+
+const globalForMongo = globalThis as unknown as {
+  __hojohboroloMongoClientPromise?: Promise<MongoClient>;
 };
 
-function createPool(): Pool {
-  const databaseUrl = process.env.DATABASE_URL;
-  if (!databaseUrl) {
+export function resolveMongoDbName(uri: string): string {
+  const configured = process.env.MONGODB_DB?.trim();
+  if (configured) return configured;
+
+  const match = uri.match(/^mongodb(?:\+srv)?:\/\/[^/]+\/([^/?]+)/i);
+  if (match?.[1]) {
+    return decodeURIComponent(match[1]);
+  }
+  return "hojohborolo";
+}
+
+const DEFAULT_MONGO_OPTIONS: MongoClientOptions = {
+  maxPoolSize: process.env.VERCEL ? 5 : 10,
+  minPoolSize: 0,
+  serverSelectionTimeoutMS: 8_000,
+  connectTimeoutMS: 8_000,
+};
+
+function isSrvDnsError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const e = err as { syscall?: string; code?: string; message?: string };
+  return (
+    e.syscall === "querySrv" ||
+    e.syscall === "queryTxt" ||
+    (typeof e.message === "string" &&
+      (e.message.includes("querySrv") || e.message.includes("queryTxt")))
+  );
+}
+
+/**
+ * Connects a MongoClient, falling back to public DNS servers if Node's c-ares
+ * SRV resolver is refused by a local/IPv6 ISP DNS server (common on Windows).
+ */
+export async function connectMongoClient(
+  uri: string,
+  options: MongoClientOptions = DEFAULT_MONGO_OPTIONS
+): Promise<MongoClient> {
+  const client = new MongoClient(uri, options);
+  try {
+    return await client.connect();
+  } catch (err) {
+    await client.close().catch(() => {});
+    if (uri.startsWith("mongodb+srv://") && isSrvDnsError(err)) {
+      dns.setServers(["8.8.8.8", "1.1.1.1"]);
+      const retryClient = new MongoClient(uri, options);
+      return await retryClient.connect();
+    }
+    throw err;
+  }
+}
+
+function getClientPromise(): Promise<MongoClient> {
+  const mongoUri = process.env.MONGODB_URI?.trim();
+  if (!mongoUri) {
     throw new DatabaseConfigError(
-      "DATABASE_URL is not configured. Set it in .env.local or environment variables."
+      "MONGODB_URI is not configured. Set it in .env.local or environment variables."
     );
   }
 
-  const isLocal =
-    databaseUrl.includes("localhost") ||
-    databaseUrl.includes("127.0.0.1") ||
-    databaseUrl.includes("@postgres:");
-  const sslSetting = process.env.DATABASE_SSL ?? "auto";
-  const useSsl =
-    sslSetting === "true" || (sslSetting !== "false" && !isLocal);
-
-  return new Pool({
-    connectionString: databaseUrl,
-    max: process.env.VERCEL ? 2 : 5,
-    idleTimeoutMillis: 20_000,
-    connectionTimeoutMillis: 8_000,
-    ssl: useSsl ? { rejectUnauthorized: false } : undefined,
-  });
-}
-
-export function getPool(): Pool {
-  if (!globalForPg.__hojohboroloPool) {
-    globalForPg.__hojohboroloPool = createPool();
+  if (!globalForMongo.__hojohboroloMongoClientPromise) {
+    globalForMongo.__hojohboroloMongoClientPromise = connectMongoClient(
+      mongoUri,
+      DEFAULT_MONGO_OPTIONS
+    ).catch((err) => {
+      globalForMongo.__hojohboroloMongoClientPromise = undefined;
+      throw err;
+    });
   }
-  return globalForPg.__hojohboroloPool;
+
+  return globalForMongo.__hojohboroloMongoClientPromise;
 }
 
-export async function query<T extends QueryResultRow = QueryResultRow>(
-  text: string,
-  params?: unknown[]
-): Promise<QueryResult<T>> {
-  return getPool().query<T>(text, params);
-}
-
-export async function withTransaction<T>(
-  fn: (client: PoolClient) => Promise<T>
-): Promise<T> {
-  const client = await getPool().connect();
-  try {
-    await client.query("BEGIN");
-    const result = await fn(client);
-    await client.query("COMMIT");
-    return result;
-  } catch (err) {
-    await client.query("ROLLBACK");
-    throw err;
-  } finally {
-    client.release();
+export async function getDb(): Promise<Db> {
+  const mongoUri = process.env.MONGODB_URI?.trim();
+  if (!mongoUri) {
+    throw new DatabaseConfigError(
+      "MONGODB_URI is not configured. Set it in .env.local or environment variables."
+    );
   }
+  const client = await getClientPromise();
+  return client.db(resolveMongoDbName(mongoUri));
+}
+
+export async function getCollections(): Promise<MongoCollections> {
+  const db = await getDb();
+  return {
+    teams: db.collection<TeamDoc>("teams"),
+    accounts: db.collection<AccountDoc>("accounts"),
+    stageState: db.collection<StageStateDoc>("stage_state"),
+    votes: db.collection<VoteDoc>("votes"),
+    teamVoteProgress: db.collection<TeamVoteProgressDoc>("team_vote_progress"),
+  };
 }

@@ -1,52 +1,68 @@
 import path from "node:path";
 import { config as loadDotenv } from "dotenv";
-import { Pool } from "pg";
 import { ADMIN_ROSTER, TEAM_ROSTER } from "../src/config/roster";
+import {
+  connectMongoClient,
+  resolveMongoDbName,
+  type AccountDoc,
+  type TeamDoc,
+  type TeamVoteProgressDoc,
+} from "../src/lib/db";
 
 loadDotenv({ path: path.resolve(process.cwd(), ".env.local") });
 loadDotenv({ path: path.resolve(process.cwd(), ".env") });
 
 async function main() {
-  const databaseUrl = process.env.DATABASE_URL;
-  if (!databaseUrl) {
-    console.error("ERROR: DATABASE_URL is not set in .env.local or environment.");
+  const mongoUri = process.env.MONGODB_URI?.trim();
+  if (!mongoUri) {
+    console.error("ERROR: MONGODB_URI is not set in .env.local or environment.");
     process.exit(1);
   }
 
-  const isLocal =
-    databaseUrl.includes("localhost") ||
-    databaseUrl.includes("127.0.0.1") ||
-    databaseUrl.includes("@postgres:");
-  const sslSetting = process.env.DATABASE_SSL ?? "auto";
-  const useSsl =
-    sslSetting === "true" || (sslSetting !== "false" && !isLocal);
-
-  const pool = new Pool({
-    connectionString: databaseUrl,
-    ssl: useSsl ? { rejectUnauthorized: false } : undefined,
+  const client = await connectMongoClient(mongoUri, {
+    serverSelectionTimeoutMS: 10_000,
+    connectTimeoutMS: 10_000,
   });
 
-  const client = await pool.connect();
   try {
-    await client.query("BEGIN");
+    const db = client.db(resolveMongoDbName(mongoUri));
+    const teams = db.collection<TeamDoc>("teams");
+    const accounts = db.collection<AccountDoc>("accounts");
+    const teamVoteProgress =
+      db.collection<TeamVoteProgressDoc>("team_vote_progress");
+    const now = new Date();
 
-    // 1. Upsert all 20 teams + initialize progress rows without touching existing votes
+    // 1. Upsert all 20 teams + initialize progress docs without overwriting recorded votes
     for (const team of TEAM_ROSTER) {
-      await client.query(
-        `INSERT INTO teams (id, team_number, name, project_title)
-         VALUES ($1, $2, $3, $4)
-         ON CONFLICT (id) DO UPDATE
-         SET team_number = EXCLUDED.team_number,
-             name = EXCLUDED.name,
-             project_title = EXCLUDED.project_title`,
-        [team.id, team.teamNumber, team.name, team.projectTitle]
+      await teams.updateOne(
+        { _id: team.id },
+        {
+          $set: {
+            teamNumber: team.teamNumber,
+            name: team.name,
+            projectTitle: team.projectTitle,
+          },
+          $setOnInsert: {
+            _id: team.id,
+            hasPresented: false,
+            presentedAt: null,
+          },
+        },
+        { upsert: true }
       );
 
-      await client.query(
-        `INSERT INTO team_vote_progress (team_id, peer_votes_count, admin_votes_count)
-         VALUES ($1, 0, 0)
-         ON CONFLICT (team_id) DO NOTHING`,
-        [team.id]
+      await teamVoteProgress.updateOne(
+        { _id: team.id },
+        {
+          $setOnInsert: {
+            _id: team.id,
+            teamId: team.id,
+            peerVotesCount: 0,
+            adminVotesCount: 0,
+            updatedAt: now,
+          },
+        },
+        { upsert: true }
       );
     }
 
@@ -56,59 +72,65 @@ async function main() {
       const normalizedEmail = team.leaderEmail.trim().toLowerCase();
       activeEmails.add(normalizedEmail);
 
-      await client.query(
-        `DELETE FROM accounts WHERE team_id = $1 AND email <> $2`,
-        [team.id, normalizedEmail]
-      );
+      await accounts.deleteMany({
+        teamId: team.id,
+        email: { $ne: normalizedEmail },
+      });
 
-      await client.query(
-        `INSERT INTO accounts (email, role, display_name, team_id, access_code)
-         VALUES ($1, 'team', $2, $3, $4)
-         ON CONFLICT (email) DO UPDATE
-         SET role = 'team',
-             display_name = EXCLUDED.display_name,
-             team_id = EXCLUDED.team_id,
-             access_code = EXCLUDED.access_code`,
-        [normalizedEmail, team.leaderName, team.id, team.accessCode.trim()]
+      await accounts.updateOne(
+        { _id: normalizedEmail },
+        {
+          $set: {
+            email: normalizedEmail,
+            role: "team",
+            displayName: team.leaderName,
+            teamId: team.id,
+            accessCode: team.accessCode.trim(),
+          },
+          $setOnInsert: {
+            _id: normalizedEmail,
+          },
+        },
+        { upsert: true }
       );
     }
 
-    // 3. Upsert admin accounts and prune removed admin emails
+    // 3. Upsert admin accounts and prune removed emails
     for (const admin of ADMIN_ROSTER) {
       const normalizedEmail = admin.email.trim().toLowerCase();
       activeEmails.add(normalizedEmail);
 
-      await client.query(
-        `INSERT INTO accounts (email, role, display_name, team_id, access_code)
-         VALUES ($1, 'admin', $2, NULL, $3)
-         ON CONFLICT (email) DO UPDATE
-         SET role = 'admin',
-             display_name = EXCLUDED.display_name,
-             team_id = NULL,
-             access_code = EXCLUDED.access_code`,
-        [normalizedEmail, admin.displayName, admin.accessCode.trim()]
+      await accounts.updateOne(
+        { _id: normalizedEmail },
+        {
+          $set: {
+            email: normalizedEmail,
+            role: "admin",
+            displayName: admin.displayName,
+            teamId: null,
+            accessCode: admin.accessCode.trim(),
+          },
+          $setOnInsert: {
+            _id: normalizedEmail,
+          },
+        },
+        { upsert: true }
       );
     }
 
-    await client.query(
-      `DELETE FROM accounts WHERE NOT (email = ANY($1::text[]))`,
-      [Array.from(activeEmails)]
-    );
+    await accounts.deleteMany({
+      email: { $nin: Array.from(activeEmails) },
+    });
 
-    await client.query("COMMIT");
     console.log(
-      `Seeded ${TEAM_ROSTER.length} teams and ${ADMIN_ROSTER.length} admins successfully.`
+      `Seeded ${TEAM_ROSTER.length} teams and ${ADMIN_ROSTER.length} admins in MongoDB database "${db.databaseName}".`
     );
-  } catch (err) {
-    await client.query("ROLLBACK");
-    throw err;
   } finally {
-    client.release();
-    await pool.end();
+    await client.close();
   }
 }
 
 main().catch((err) => {
-  console.error("Seed failed:", err);
+  console.error("MongoDB seed failed:", err);
   process.exit(1);
 });

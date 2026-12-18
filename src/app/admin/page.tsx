@@ -77,9 +77,10 @@ export default function AdminPage() {
   const [activeTab, setActiveTab] = useState<AdminTab>("stage");
 
   const [ocScore, setOcScore] = useState<number>(20);
-  const [lastSyncedTargetId, setLastSyncedTargetId] = useState<string | null>(
-    null
-  );
+  const [scoreTargetTeamId, setScoreTargetTeamId] = useState<string>("");
+  const lastPodiumTeamIdRef = useRef<string | null>(null);
+  const hydratedScoreTargetRef = useRef<string | null>(null);
+  const hydratedSavedValueRef = useRef<number | null>(null);
 
   const [actionBusy, setActionBusy] = useState(false);
   const [ocSubmitting, setOcSubmitting] = useState(false);
@@ -136,18 +137,21 @@ export default function AdminPage() {
     };
   }, [router]);
 
-  // Sync admin's own OC score input when podium team changes
+  // Auto-follow podium team when a new team takes the stage; otherwise default to first team
   useEffect(() => {
-    const targetId = state?.stageState.currentTeamId ?? null;
-    if (targetId !== lastSyncedTargetId) {
-      setLastSyncedTargetId(targetId);
-      setOcScore(state?.myVote?.score ?? 20);
+    const podiumId = state?.stageState.currentTeamId ?? null;
+    if (podiumId && podiumId !== lastPodiumTeamIdRef.current) {
+      lastPodiumTeamIdRef.current = podiumId;
+      setScoreTargetTeamId(podiumId);
       return;
     }
-    if (state?.myVote && state.myVote.targetTeamId === targetId) {
-      setOcScore((prev) => (prev === 20 ? state.myVote!.score : prev));
+    if (!podiumId) {
+      lastPodiumTeamIdRef.current = null;
     }
-  }, [state?.stageState.currentTeamId, state?.myVote, lastSyncedTargetId]);
+    if (!scoreTargetTeamId && state?.teams.length) {
+      setScoreTargetTeamId(state.teams[0].id);
+    }
+  }, [state?.stageState.currentTeamId, state?.teams, scoreTargetTeamId]);
 
   const fetchAdminData = useCallback(async () => {
     if (!authChecked) return;
@@ -377,8 +381,24 @@ export default function AdminPage() {
     void run();
   }
 
+  function requestResetAll() {
+    setPendingConfirm({
+      title: "Reset all scores and stage state?",
+      description:
+        "This permanently deletes every recorded judge and peer vote, resets all 20 teams back to Pending, hides the leaderboard, and clears the stage. Team accounts and logins are kept.",
+      confirmLabel: "Reset all scores",
+      tone: "danger",
+      run: () =>
+        dispatchStageAction(
+          { action: "reset_all" },
+          "All scores, presentation statuses, and stage state have been reset."
+        ),
+    });
+  }
+
   async function handleSubmitOcScore() {
-    if (!currentTeamId) return;
+    if (!scoreTargetTeamId) return;
+    const targetTeam = state?.teams.find((t) => t.id === scoreTargetTeamId);
     setOcSubmitting(true);
     setBannerMsg(null);
     try {
@@ -386,7 +406,7 @@ export default function AdminPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          targetTeamId: currentTeamId,
+          targetTeamId: scoreTargetTeamId,
           score: ocScore,
         }),
       });
@@ -399,7 +419,9 @@ export default function AdminPage() {
       } else {
         setBannerMsg({
           type: "success",
-          text: `Your score of ${ocScore}/${MAX_ADMIN_SCORE} was saved.`,
+          text: `Your score of ${ocScore}/${MAX_ADMIN_SCORE}${
+            targetTeam ? ` for ${targetTeam.name}` : ""
+          } was saved.`,
         });
         await refresh();
         await fetchAdminData();
@@ -413,6 +435,40 @@ export default function AdminPage() {
       setOcSubmitting(false);
     }
   }
+
+  const myAdminScoreByTeam = new Map<string, number>();
+  if (user && audit) {
+    const myEmail = user.email.toLowerCase();
+    for (const row of audit.detailedVotes) {
+      if (row.voterRole === "admin" && row.voterEmail.toLowerCase() === myEmail) {
+        myAdminScoreByTeam.set(row.targetTeamId, row.score);
+      }
+    }
+  }
+  if (state?.myVote) {
+    myAdminScoreByTeam.set(state.myVote.targetTeamId, state.myVote.score);
+  }
+
+  const savedScoreForTarget = scoreTargetTeamId
+    ? myAdminScoreByTeam.get(scoreTargetTeamId) ?? null
+    : null;
+
+  useEffect(() => {
+    if (!scoreTargetTeamId) return;
+    if (hydratedScoreTargetRef.current !== scoreTargetTeamId) {
+      hydratedScoreTargetRef.current = scoreTargetTeamId;
+      hydratedSavedValueRef.current = savedScoreForTarget;
+      setOcScore(savedScoreForTarget ?? 20);
+      return;
+    }
+    if (
+      hydratedSavedValueRef.current === null &&
+      savedScoreForTarget !== null
+    ) {
+      hydratedSavedValueRef.current = savedScoreForTarget;
+      setOcScore(savedScoreForTarget);
+    }
+  }, [scoreTargetTeamId, savedScoreForTarget]);
 
   if (!authChecked || loading) {
     return (
@@ -431,9 +487,7 @@ export default function AdminPage() {
     effectivePhase === "presenting" || effectivePhase === "voting";
   const presentedCount =
     state?.teams.filter((t) => t.hasPresented).length ?? 0;
-  const hasSavedOcScore = Boolean(
-    state?.myVote && currentTeamId && state.myVote.targetTeamId === currentTeamId
-  );
+  const hasSavedOcScore = savedScoreForTarget !== null;
 
   return (
     <div className="min-h-screen">
@@ -502,6 +556,15 @@ export default function AdminPage() {
               <Download className="h-3.5 w-3.5" />
               Export CSV
             </a>
+            <Button
+              size="sm"
+              variant="danger"
+              disabled={actionBusy}
+              onClick={requestResetAll}
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              Reset all
+            </Button>
           </div>
         </div>
 
@@ -724,101 +787,119 @@ export default function AdminPage() {
               <Card>
                 <CardHeader
                   title="Your score"
-                  description={`Organising committee · ${MIN_SCORE}–${MAX_ADMIN_SCORE}`}
+                  description={`Organising committee · ${MIN_SCORE}–${MAX_ADMIN_SCORE} · editable anytime`}
                   action={
-                    hasSavedOcScore && state?.myVote ? (
+                    hasSavedOcScore && savedScoreForTarget !== null ? (
                       <Badge tone="success">
                         <Check className="h-3 w-3" />
-                        Saved {state.myVote.score}
+                        Saved {savedScoreForTarget}
                       </Badge>
                     ) : undefined
                   }
                 />
-                <div className="px-5 py-5">
-                  {!currentTeam || effectivePhase !== "voting" ? (
-                    <p className="text-sm text-[#6B6D70]">
-                      {effectivePhase === "closed"
-                        ? "Voting is closed. Reopen voting to submit or change your score."
-                        : "Scoring is available while voting is open."}
-                    </p>
-                  ) : (
-                    <div className="space-y-5">
-                      <div className="flex items-center justify-between gap-3">
-                        <Button
-                          variant="secondary"
-                          aria-label="Decrease score"
-                          onClick={() =>
-                            setOcScore((v) => Math.max(MIN_SCORE, v - 1))
-                          }
-                          className="w-10 px-0"
-                        >
-                          <Minus className="h-4 w-4" />
-                        </Button>
-                        <div className="flex items-baseline gap-1">
-                          <input
-                            type="number"
-                            aria-label="Score"
-                            min={MIN_SCORE}
-                            max={MAX_ADMIN_SCORE}
-                            value={ocScore}
-                            onChange={(e) => {
-                              const n = Math.trunc(Number(e.target.value));
-                              if (!Number.isNaN(n)) {
-                                setOcScore(
-                                  Math.min(MAX_ADMIN_SCORE, Math.max(MIN_SCORE, n))
-                                );
-                              }
-                            }}
-                            className="w-20 bg-transparent text-right font-mono text-4xl font-semibold tabular-nums text-[#17181A] outline-none"
-                          />
-                          <span className="font-mono text-lg text-[#A3A5A8]">
-                            /{MAX_ADMIN_SCORE}
-                          </span>
-                        </div>
-                        <Button
-                          variant="secondary"
-                          aria-label="Increase score"
-                          onClick={() =>
-                            setOcScore((v) => Math.min(MAX_ADMIN_SCORE, v + 1))
-                          }
-                          className="w-10 px-0"
-                        >
-                          <Plus className="h-4 w-4" />
-                        </Button>
-                      </div>
+                <div className="space-y-5 px-5 py-5">
+                  <div>
+                    <label
+                      htmlFor="oc-score-team"
+                      className="block text-[11px] font-medium uppercase tracking-wider text-[#8A8C8F]"
+                    >
+                      Team to score
+                    </label>
+                    <select
+                      id="oc-score-team"
+                      value={scoreTargetTeamId}
+                      onChange={(e) => setScoreTargetTeamId(e.target.value)}
+                      className="mt-1.5 h-9 w-full rounded-md border border-[#DCDAD3] bg-white px-2.5 text-sm text-[#17181A] outline-none transition focus:border-[#1B5E37] focus:ring-2 focus:ring-[#1B5E37]/15"
+                    >
+                      {state?.teams.map((t) => {
+                        const saved = myAdminScoreByTeam.get(t.id);
+                        return (
+                          <option key={t.id} value={t.id}>
+                            {String(t.teamNumber).padStart(2, "0")} · {t.name}
+                            {t.id === currentTeamId ? " (On stage)" : ""}
+                            {saved !== undefined
+                              ? ` — ${saved}/${MAX_ADMIN_SCORE}`
+                              : ""}
+                          </option>
+                        );
+                      })}
+                    </select>
+                  </div>
 
-                      <div>
-                        <input
-                          type="range"
-                          aria-label="Score slider"
-                          min={MIN_SCORE}
-                          max={MAX_ADMIN_SCORE}
-                          step={1}
-                          value={ocScore}
-                          onChange={(e) => setOcScore(Number(e.target.value))}
-                          className="w-full"
-                        />
-                        <div className="mt-1 flex justify-between font-mono text-[11px] text-[#A3A5A8]">
-                          <span>0</span>
-                          <span>15</span>
-                          <span>30</span>
-                        </div>
-                      </div>
-
-                      <Button
-                        variant="primary"
-                        className="w-full"
-                        disabled={ocSubmitting || Boolean(stage?.isPaused)}
-                        onClick={() => void handleSubmitOcScore()}
-                      >
-                        {ocSubmitting
-                          ? "Saving…"
-                          : hasSavedOcScore
-                          ? `Update score to ${ocScore}`
-                          : `Submit score of ${ocScore}`}
-                      </Button>
+                  <div className="flex items-center justify-between gap-3">
+                    <Button
+                      variant="secondary"
+                      aria-label="Decrease score"
+                      onClick={() =>
+                        setOcScore((v) => Math.max(MIN_SCORE, v - 1))
+                      }
+                      className="w-10 px-0"
+                    >
+                      <Minus className="h-4 w-4" />
+                    </Button>
+                    <div className="flex items-baseline gap-1">
+                      <input
+                        type="number"
+                        aria-label="Score"
+                        min={MIN_SCORE}
+                        max={MAX_ADMIN_SCORE}
+                        value={ocScore}
+                        onChange={(e) => {
+                          const n = Math.trunc(Number(e.target.value));
+                          if (!Number.isNaN(n)) {
+                            setOcScore(
+                              Math.min(MAX_ADMIN_SCORE, Math.max(MIN_SCORE, n))
+                            );
+                          }
+                        }}
+                        className="w-20 bg-transparent text-right font-mono text-4xl font-semibold tabular-nums text-[#17181A] outline-none"
+                      />
+                      <span className="font-mono text-lg text-[#A3A5A8]">
+                        /{MAX_ADMIN_SCORE}
+                      </span>
                     </div>
-                  )}
+                    <Button
+                      variant="secondary"
+                      aria-label="Increase score"
+                      onClick={() =>
+                        setOcScore((v) => Math.min(MAX_ADMIN_SCORE, v + 1))
+                      }
+                      className="w-10 px-0"
+                    >
+                      <Plus className="h-4 w-4" />
+                    </Button>
+                  </div>
+
+                  <div>
+                    <input
+                      type="range"
+                      aria-label="Score slider"
+                      min={MIN_SCORE}
+                      max={MAX_ADMIN_SCORE}
+                      step={1}
+                      value={ocScore}
+                      onChange={(e) => setOcScore(Number(e.target.value))}
+                      className="w-full"
+                    />
+                    <div className="mt-1 flex justify-between font-mono text-[11px] text-[#A3A5A8]">
+                      <span>0</span>
+                      <span>15</span>
+                      <span>30</span>
+                    </div>
+                  </div>
+
+                  <Button
+                    variant="primary"
+                    className="w-full"
+                    disabled={ocSubmitting || !scoreTargetTeamId}
+                    onClick={() => void handleSubmitOcScore()}
+                  >
+                    {ocSubmitting
+                      ? "Saving…"
+                      : hasSavedOcScore
+                      ? `Update score to ${ocScore}`
+                      : `Submit score of ${ocScore}`}
+                  </Button>
                 </div>
               </Card>
 

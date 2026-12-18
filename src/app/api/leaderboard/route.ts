@@ -1,28 +1,11 @@
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
-import { DatabaseConfigError, query } from "@/lib/db";
+import { DatabaseConfigError, getCollections } from "@/lib/db";
 import { isMemoryDbEnabled, memoryStore } from "@/lib/memoryStore";
 import { aggregateLeaderboard, type VoteRecord } from "@/lib/scoring";
 import type { LeaderboardResponse, TeamDTO } from "@/types/event";
 
 export const dynamic = "force-dynamic";
-
-interface DbTeamRow {
-  id: string;
-  team_number: number;
-  name: string;
-  project_title: string;
-  has_presented: boolean;
-  presented_at: Date | string | null;
-}
-
-interface DbVoteRow {
-  target_team_id: string;
-  voter_key: string;
-  voter_role: "admin" | "team";
-  voter_team_id: string | null;
-  score: number;
-}
 
 export async function GET() {
   try {
@@ -33,15 +16,21 @@ export async function GET() {
         headers: { "Cache-Control": "no-store" },
       });
     }
-    const stageRes = await query<{
-      leaderboard_public: boolean;
-      updated_at: Date | string;
-    }>("SELECT leaderboard_public, updated_at FROM stage_state WHERE id = 1");
 
-    const stage = stageRes.rows[0];
-    const isPublic = Boolean(stage?.leaderboard_public);
-    const updatedAt = stage?.updated_at
-      ? new Date(stage.updated_at).toISOString()
+    const {
+      stageState: stageCol,
+      teams: teamsCol,
+      votes: votesCol,
+    } = await getCollections();
+
+    const stage = await stageCol.findOne(
+      { _id: 1 },
+      { projection: { leaderboardPublic: 1, updatedAt: 1 } }
+    );
+
+    const isPublic = Boolean(stage?.leaderboardPublic);
+    const updatedAt = stage?.updatedAt
+      ? new Date(stage.updatedAt).toISOString()
       : new Date().toISOString();
 
     if (session?.role !== "admin" && !isPublic) {
@@ -55,34 +44,40 @@ export async function GET() {
       });
     }
 
-    const [teamsRes, votesRes] = await Promise.all([
-      query<DbTeamRow>(
-        `SELECT id, team_number, name, project_title, has_presented, presented_at
-         FROM teams
-         ORDER BY team_number ASC`
-      ),
-      query<DbVoteRow>(
-        `SELECT target_team_id, voter_key, voter_role, voter_team_id, score
-         FROM votes`
-      ),
+    const [teamDocs, voteDocs] = await Promise.all([
+      teamsCol.find({}).sort({ teamNumber: 1 }).toArray(),
+      votesCol
+        .find(
+          {},
+          {
+            projection: {
+              targetTeamId: 1,
+              voterKey: 1,
+              voterRole: 1,
+              voterTeamId: 1,
+              score: 1,
+            },
+          }
+        )
+        .toArray(),
     ]);
 
-    const teams: TeamDTO[] = teamsRes.rows.map((t) => ({
-      id: t.id,
-      teamNumber: Number(t.team_number),
+    const teams: TeamDTO[] = teamDocs.map((t) => ({
+      id: t._id,
+      teamNumber: Number(t.teamNumber),
       name: t.name,
-      projectTitle: t.project_title,
-      hasPresented: Boolean(t.has_presented),
-      presentedAt: t.presented_at
-        ? new Date(t.presented_at).toISOString()
+      projectTitle: t.projectTitle,
+      hasPresented: Boolean(t.hasPresented),
+      presentedAt: t.presentedAt
+        ? new Date(t.presentedAt).toISOString()
         : null,
     }));
 
-    const votes: VoteRecord[] = votesRes.rows.map((v) => ({
-      targetTeamId: v.target_team_id,
-      voterKey: v.voter_key,
-      voterRole: v.voter_role,
-      voterTeamId: v.voter_team_id,
+    const votes: VoteRecord[] = voteDocs.map((v) => ({
+      targetTeamId: v.targetTeamId,
+      voterKey: v.voterKey,
+      voterRole: v.voterRole,
+      voterTeamId: v.voterTeamId,
       score: Number(v.score),
     }));
 

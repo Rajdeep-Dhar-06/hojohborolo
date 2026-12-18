@@ -2,14 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { VOTING_NETWORK_GRACE_MS } from "@/config/event";
 import { requireSession } from "@/lib/auth";
-import { DatabaseConfigError, withTransaction } from "@/lib/db";
+import { DatabaseConfigError, getCollections } from "@/lib/db";
 import { isMemoryDbEnabled, memoryStore } from "@/lib/memoryStore";
 import { isVotingWindowOpen, validateVoteSubmission } from "@/lib/scoring";
-import {
-  buildVoterKey,
-  type DbStageRow,
-  mapStageRow,
-} from "@/lib/stateBuilder";
+import { buildVoterKey, mapStageDoc } from "@/lib/stateBuilder";
 
 export const dynamic = "force-dynamic";
 
@@ -59,86 +55,98 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const result = await withTransaction(async (client) => {
-      const stageRes = await client.query<
-        DbStageRow & { server_now: Date | string }
-      >(
-        `SELECT phase, current_team_id, timer_duration_ms, timer_ends_at,
-                remaining_ms_when_paused, is_paused, auto_open_voting,
-                leaderboard_public, updated_at, NOW() AS server_now
-         FROM stage_state
-         WHERE id = 1
-         FOR SHARE`
-      );
+    const {
+      stageState: stageCol,
+      teams: teamsCol,
+      votes: votesCol,
+      teamVoteProgress: progressCol,
+    } = await getCollections();
 
-      const row = stageRes.rows[0];
-      if (!row) {
-        return {
-          ok: false as const,
-          status: 503,
-          error: "Stage state is not initialized.",
-        };
+    const [stageDoc, targetTeam] = await Promise.all([
+      session.role === "team" ? stageCol.findOne({ _id: 1 }) : Promise.resolve(null),
+      teamsCol.findOne({ _id: targetTeamId }, { projection: { _id: 1 } }),
+    ]);
+
+    if (!targetTeam) {
+      return NextResponse.json(
+        { error: "Target team not found." },
+        { status: 404 }
+      );
+    }
+
+    const serverNow = Date.now();
+
+    if (session.role === "team") {
+      if (!stageDoc) {
+        return NextResponse.json(
+          { error: "Stage state is not initialized." },
+          { status: 503 }
+        );
       }
 
-      const stage = mapStageRow(row);
-      const serverNow = new Date(row.server_now).getTime();
+      const stage = mapStageDoc(stageDoc);
 
       if (stage.currentTeamId !== targetTeamId) {
-        return {
-          ok: false as const,
-          status: 409,
-          error: "This team is no longer on the active voting podium.",
-        };
+        return NextResponse.json(
+          { error: "This team is no longer on the active voting podium." },
+          { status: 409 }
+        );
       }
 
       if (!isVotingWindowOpen(stage, serverNow, VOTING_NETWORK_GRACE_MS)) {
         const reason = stage.isPaused
           ? "Voting is currently paused by an admin."
           : "Voting lines are closed.";
-        return {
-          ok: false as const,
-          status: 403,
-          error: reason,
-        };
+        return NextResponse.json({ error: reason }, { status: 403 });
       }
-
-      const voterKey = buildVoterKey(session);
-      const upsertRes = await client.query<{ updated_at: Date | string }>(
-        `INSERT INTO votes (
-           target_team_id, voter_key, voter_role, voter_team_id, voter_email, score
-         )
-         VALUES ($1, $2, $3, $4, $5, $6)
-         ON CONFLICT (target_team_id, voter_key) DO UPDATE
-         SET score = EXCLUDED.score,
-             voter_email = EXCLUDED.voter_email,
-             updated_at = NOW()
-         RETURNING updated_at`,
-        [
-          targetTeamId,
-          voterKey,
-          session.role,
-          session.role === "team" ? session.teamId : null,
-          session.email,
-          validation.score,
-        ]
-      );
-
-      return {
-        ok: true as const,
-        targetTeamId,
-        score: validation.score,
-        updatedAt: new Date(upsertRes.rows[0].updated_at).toISOString(),
-      };
-    });
-
-    if (!result.ok) {
-      return NextResponse.json(
-        { error: result.error },
-        { status: result.status }
-      );
     }
 
-    return NextResponse.json(result);
+    const now = new Date(serverNow);
+    const voterKey = buildVoterKey(session);
+
+    await votesCol.updateOne(
+      { targetTeamId, voterKey },
+      {
+        $set: {
+          voterRole: session.role,
+          voterTeamId: session.role === "team" ? session.teamId : null,
+          voterEmail: session.email,
+          score: validation.score,
+          updatedAt: now,
+        },
+        $setOnInsert: {
+          targetTeamId,
+          voterKey,
+          createdAt: now,
+        },
+      },
+      { upsert: true }
+    );
+
+    const [peerVotesCount, adminVotesCount] = await Promise.all([
+      votesCol.countDocuments({ targetTeamId, voterRole: "team" }),
+      votesCol.countDocuments({ targetTeamId, voterRole: "admin" }),
+    ]);
+
+    await progressCol.updateOne(
+      { _id: targetTeamId },
+      {
+        $set: {
+          teamId: targetTeamId,
+          peerVotesCount,
+          adminVotesCount,
+          updatedAt: now,
+        },
+      },
+      { upsert: true }
+    );
+
+    return NextResponse.json({
+      ok: true,
+      targetTeamId,
+      score: validation.score,
+      updatedAt: now.toISOString(),
+    });
   } catch (err) {
     if (err instanceof DatabaseConfigError) {
       return NextResponse.json({ error: err.message }, { status: 503 });

@@ -156,4 +156,64 @@ describe("memoryStore end-to-end event flow", () => {
       vi.useRealTimers();
     }
   });
+
+  it("resets all scores, presentation statuses, and stage state while keeping accounts", () => {
+    memoryStore.applyStageAction(adminSession, {
+      action: "select_team",
+      teamId: "team-01",
+    });
+    memoryStore.applyStageAction(adminSession, { action: "start_voting" });
+    expect(memoryStore.submitVote(team2Session, "team-01", 9).ok).toBe(true);
+    expect(memoryStore.submitVote(adminSession, "team-01", 28).ok).toBe(true);
+    memoryStore.applyStageAction(adminSession, { action: "force_close" });
+    memoryStore.applyStageAction(adminSession, {
+      action: "toggle_leaderboard",
+      isPublic: true,
+    });
+
+    const resetRes = memoryStore.applyStageAction(adminSession, {
+      action: "reset_all",
+    });
+    expect(resetRes.ok).toBe(true);
+    if (resetRes.ok) {
+      expect(resetRes.state.stageState.phase).toBe("idle");
+      expect(resetRes.state.stageState.currentTeamId).toBeNull();
+      expect(resetRes.state.stageState.leaderboardPublic).toBe(false);
+      expect(resetRes.state.teams).toHaveLength(20);
+      expect(resetRes.state.teams.every((t) => !t.hasPresented && t.presentedAt === null)).toBe(true);
+      expect(resetRes.state.progressByTeam["team-01"]?.peerVotesCount).toBe(0);
+      expect(resetRes.state.progressByTeam["team-01"]?.adminVotesCount).toBe(0);
+    }
+
+    const board = memoryStore.getLeaderboard(adminSession);
+    expect(board.entries.every((e) => e.totalScore === 0)).toBe(true);
+    expect(memoryStore.findAccount(adminSession.email)).not.toBeNull();
+    expect(memoryStore.findAccount(team1Session.email)).not.toBeNull();
+  });
+
+  it("allows admins to score or edit any team at any time while keeping team voting restricted", () => {
+    // Stage is idle (no team on stage): admin can score team-01, team cannot
+    expect(memoryStore.submitVote(team2Session, "team-01", 8).ok).toBe(false);
+    expect(memoryStore.submitVote(adminSession, "team-01", 22).ok).toBe(true);
+
+    // Team 2 goes on stage (presenting): admin can still edit team-01's score
+    memoryStore.applyStageAction(adminSession, {
+      action: "select_team",
+      teamId: "team-02",
+    });
+    expect(memoryStore.submitVote(team1Session, "team-02", 8).ok).toBe(false);
+    expect(memoryStore.submitVote(adminSession, "team-01", 27).ok).toBe(true);
+
+    // Voting opens then closes for Team 2: admin can still update Team 2's score after close
+    memoryStore.applyStageAction(adminSession, { action: "start_voting" });
+    memoryStore.applyStageAction(adminSession, { action: "force_close" });
+    expect(memoryStore.submitVote(team1Session, "team-02", 9).ok).toBe(false);
+    expect(memoryStore.submitVote(adminSession, "team-02", 29).ok).toBe(true);
+
+    const board = memoryStore.getLeaderboard(adminSession);
+    const team1Row = board.entries.find((e) => e.teamId === "team-01");
+    const team2Row = board.entries.find((e) => e.teamId === "team-02");
+    expect(team1Row?.ocScore).toBe(27);
+    expect(team2Row?.ocScore).toBe(29);
+  });
 });

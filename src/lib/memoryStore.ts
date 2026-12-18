@@ -68,11 +68,12 @@ export type StageActionInput =
   | { action: "reopen_voting" }
   | { action: "clear_podium" }
   | { action: "toggle_auto_open"; enabled: boolean }
-  | { action: "toggle_leaderboard"; isPublic: boolean };
+  | { action: "toggle_leaderboard"; isPublic: boolean }
+  | { action: "reset_all" };
 
 export function isMemoryDbEnabled(): boolean {
   return (
-    !process.env.DATABASE_URL?.trim() &&
+    !process.env.MONGODB_URI?.trim() &&
     process.env.USE_MEMORY_DB === "true"
   );
 }
@@ -248,25 +249,36 @@ export const memoryStore = {
       return validation;
     }
 
-    const serverNow = Date.now();
-    const stage = store.stageState;
-
-    if (stage.currentTeamId !== targetTeamId) {
+    const targetExists = store.teams.some((t) => t.id === targetTeamId);
+    if (!targetExists) {
       return {
         ok: false,
-        status: 409,
-        error: "This team is no longer on the active voting podium.",
+        status: 404,
+        error: "Target team not found.",
       };
     }
 
-    if (!isVotingWindowOpen(stage, serverNow, VOTING_NETWORK_GRACE_MS)) {
-      return {
-        ok: false,
-        status: 403,
-        error: stage.isPaused
-          ? "Voting is currently paused by an admin."
-          : "Voting lines are closed.",
-      };
+    const serverNow = Date.now();
+    const stage = store.stageState;
+
+    if (session.role === "team") {
+      if (stage.currentTeamId !== targetTeamId) {
+        return {
+          ok: false,
+          status: 409,
+          error: "This team is no longer on the active voting podium.",
+        };
+      }
+
+      if (!isVotingWindowOpen(stage, serverNow, VOTING_NETWORK_GRACE_MS)) {
+        return {
+          ok: false,
+          status: 403,
+          error: stage.isPaused
+            ? "Voting is currently paused by an admin."
+            : "Voting lines are closed.",
+        };
+      }
     }
 
     const voterKey = buildVoterKey(session);
@@ -531,6 +543,24 @@ export const memoryStore = {
 
       case "toggle_leaderboard": {
         stage.leaderboardPublic = payload.isPublic;
+        stage.updatedAt = nowIso;
+        break;
+      }
+
+      case "reset_all": {
+        store.votes.clear();
+        for (const team of store.teams) {
+          team.hasPresented = false;
+          team.presentedAt = null;
+        }
+        stage.phase = "idle";
+        stage.currentTeamId = null;
+        stage.timerDurationMs = PRESENTATION_DURATION_MS;
+        stage.timerEndsAt = null;
+        stage.remainingMsWhenPaused = null;
+        stage.isPaused = false;
+        stage.autoOpenVoting = true;
+        stage.leaderboardPublic = false;
         stage.updatedAt = nowIso;
         break;
       }

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/auth";
-import { DatabaseConfigError, query } from "@/lib/db";
+import { DatabaseConfigError, getCollections, type TeamDoc } from "@/lib/db";
 import { isMemoryDbEnabled, memoryStore } from "@/lib/memoryStore";
 import { aggregateLeaderboard, type VoteRecord } from "@/lib/scoring";
 import type { TeamDTO } from "@/types/event";
@@ -38,57 +38,56 @@ export async function GET() {
       teams = memData.teams;
       voteRows = memData.votes;
     } else {
-      const [teamsRes, votesRes] = await Promise.all([
-        query<{
-          id: string;
-          team_number: number;
-          name: string;
-          project_title: string;
-          has_presented: boolean;
-          presented_at: Date | string | null;
-        }>(
-          `SELECT id, team_number, name, project_title, has_presented, presented_at
-           FROM teams
-           ORDER BY team_number ASC`
-        ),
-        query<{
-          target_team_id: string;
-          target_team_name: string;
-          voter_key: string;
-          voter_role: "admin" | "team";
-          voter_team_id: string | null;
-          voter_team_name: string | null;
-          voter_email: string;
-          score: number;
-          updated_at: Date | string;
-        }>(
-          `SELECT v.target_team_id,
-                  tt.name AS target_team_name,
-                  v.voter_key,
-                  v.voter_role,
-                  v.voter_team_id,
-                  vt.name AS voter_team_name,
-                  v.voter_email,
-                  v.score,
-                  v.updated_at
-           FROM votes v
-           JOIN teams tt ON tt.id = v.target_team_id
-           LEFT JOIN teams vt ON vt.id = v.voter_team_id
-           ORDER BY tt.team_number ASC, v.voter_role ASC, vt.team_number ASC`
-        ),
+      const { teams: teamsCol, votes: votesCol } = await getCollections();
+      const [teamDocs, voteDocs] = await Promise.all([
+        teamsCol.find({}).sort({ teamNumber: 1 }).toArray(),
+        votesCol.find({}).toArray(),
       ]);
 
-      teams = teamsRes.rows.map((t) => ({
-        id: t.id,
-        teamNumber: Number(t.team_number),
+      const teamById = new Map<string, TeamDoc>(
+        teamDocs.map((t) => [t._id, t])
+      );
+
+      teams = teamDocs.map((t) => ({
+        id: t._id,
+        teamNumber: Number(t.teamNumber),
         name: t.name,
-        projectTitle: t.project_title,
-        hasPresented: Boolean(t.has_presented),
-        presentedAt: t.presented_at
-          ? new Date(t.presented_at).toISOString()
+        projectTitle: t.projectTitle,
+        hasPresented: Boolean(t.hasPresented),
+        presentedAt: t.presentedAt
+          ? new Date(t.presentedAt).toISOString()
           : null,
       }));
-      voteRows = votesRes.rows;
+
+      const sortedVotes = [...voteDocs].sort((a, b) => {
+        const targetNumA = teamById.get(a.targetTeamId)?.teamNumber ?? 999;
+        const targetNumB = teamById.get(b.targetTeamId)?.teamNumber ?? 999;
+        if (targetNumA !== targetNumB) return targetNumA - targetNumB;
+        if (a.voterRole !== b.voterRole) {
+          return a.voterRole === "admin" ? -1 : 1;
+        }
+        const voterNumA = a.voterTeamId
+          ? teamById.get(a.voterTeamId)?.teamNumber ?? 999
+          : 0;
+        const voterNumB = b.voterTeamId
+          ? teamById.get(b.voterTeamId)?.teamNumber ?? 999
+          : 0;
+        return voterNumA - voterNumB;
+      });
+
+      voteRows = sortedVotes.map((v) => ({
+        target_team_id: v.targetTeamId,
+        target_team_name: teamById.get(v.targetTeamId)?.name ?? v.targetTeamId,
+        voter_key: v.voterKey,
+        voter_role: v.voterRole,
+        voter_team_id: v.voterTeamId,
+        voter_team_name: v.voterTeamId
+          ? teamById.get(v.voterTeamId)?.name ?? null
+          : null,
+        voter_email: v.voterEmail,
+        score: Number(v.score),
+        updated_at: v.updatedAt,
+      }));
     }
 
     const voteRecords: VoteRecord[] = voteRows.map((v) => ({

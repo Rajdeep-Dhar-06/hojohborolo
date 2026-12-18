@@ -15,8 +15,7 @@ interface BrandHeaderProps {
 }
 
 const CONNECTION_LABEL: Record<ConnectionMode, string> = {
-  realtime: "Live",
-  polling: "Synced",
+  polling: "Live",
   reconnecting: "Reconnecting",
 };
 
@@ -53,7 +52,7 @@ export function BrandHeader({
                 tone={
                   connectionMode === "reconnecting" ? "danger" : "success"
                 }
-                pulse={connectionMode === "realtime"}
+                pulse={connectionMode === "polling"}
               />
               {CONNECTION_LABEL[connectionMode]}
             </span>

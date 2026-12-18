@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { setSessionCookie } from "@/lib/auth";
-import { DatabaseConfigError, query } from "@/lib/db";
+import { DatabaseConfigError, getCollections } from "@/lib/db";
 import { isMemoryDbEnabled, memoryStore } from "@/lib/memoryStore";
 import { constantTimeEqual, createRateLimiter } from "@/lib/session";
-import type { UserSession } from "@/types/event";
+import type { UserRole, UserSession } from "@/types/event";
 
 export const dynamic = "force-dynamic";
 
@@ -18,12 +18,12 @@ const loginLimiter = createRateLimiter({
   maxAttempts: 15,
 });
 
-interface DbAccountRow {
+interface AccountLookup {
   email: string;
-  role: "admin" | "team";
-  display_name: string;
-  team_id: string | null;
-  access_code: string;
+  role: UserRole;
+  displayName: string;
+  teamId: string | null;
+  accessCode: string;
 }
 
 export async function POST(req: NextRequest) {
@@ -53,20 +53,33 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    let account: DbAccountRow | undefined;
+    let account: AccountLookup | null = null;
     if (isMemoryDbEnabled()) {
-      account = memoryStore.findAccount(email) ?? undefined;
+      const mem = memoryStore.findAccount(email);
+      if (mem) {
+        account = {
+          email: mem.email,
+          role: mem.role,
+          displayName: mem.display_name,
+          teamId: mem.team_id,
+          accessCode: mem.access_code,
+        };
+      }
     } else {
-      const res = await query<DbAccountRow>(
-        `SELECT email, role, display_name, team_id, access_code
-         FROM accounts
-         WHERE email = $1
-         LIMIT 1`,
-        [email]
-      );
-      account = res.rows[0];
+      const { accounts } = await getCollections();
+      const doc = await accounts.findOne({ email });
+      if (doc) {
+        account = {
+          email: doc.email,
+          role: doc.role,
+          displayName: doc.displayName,
+          teamId: doc.teamId ?? null,
+          accessCode: doc.accessCode,
+        };
+      }
     }
-    if (!account || !constantTimeEqual(accessCode, account.access_code.trim())) {
+
+    if (!account || !constantTimeEqual(accessCode, account.accessCode.trim())) {
       return NextResponse.json(
         { error: "Invalid email or access code." },
         { status: 401 }
@@ -78,8 +91,8 @@ export async function POST(req: NextRequest) {
     const user: UserSession = {
       email: account.email,
       role: account.role,
-      displayName: account.display_name,
-      teamId: account.team_id,
+      displayName: account.displayName,
+      teamId: account.teamId,
     };
 
     await setSessionCookie(user);
