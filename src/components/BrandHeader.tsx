@@ -28,7 +28,7 @@ export function BrandHeader({ user, connectionMode }: BrandHeaderProps) {
   }
 
   return (
-    <header className="sticky top-0 z-30 border-b border-[#E6E4DE] bg-white/95 backdrop-blur dark:border-[#2A2F2C] dark:bg-[#161917]/95">
+    <header className="sticky top-0 z-30 border-b border-[#E5E2D9] bg-white/95 backdrop-blur dark:border-[#272E2A] dark:bg-[#121614]/95">
       <div className="h-[3px] bg-[#E9C53A]" aria-hidden="true" />
       <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
         <Link href="/" className="flex min-w-0 items-baseline gap-2.5">
@@ -54,19 +54,19 @@ export function BrandHeader({ user, connectionMode }: BrandHeaderProps) {
           <ThemeToggle />
 
           {user && (
-            <div className="flex items-center gap-3 border-l border-[#E6E4DE] pl-3 dark:border-[#2A2F2C]">
+            <div className="flex items-center gap-3 border-l border-[#E5E2D9] pl-3 dark:border-[#272E2A]">
               <div className="hidden text-right leading-tight sm:block">
-                <p className="text-[13px] font-medium text-[#17181A] dark:text-[#F2F2EE]">
+                <p className="text-[13px] font-medium text-[#17181A] dark:text-[#F3F3EE]">
                   {user.displayName}
                 </p>
-                <p className="text-xs text-[#8A8C8F] dark:text-[#8E938F]">
+                <p className="text-xs text-[#8A8C8F] dark:text-[#969D98]">
                   {user.role === "admin"
                     ? "Organising Committee"
                     : "Team Representative"}
                 </p>
               </div>
               <Button variant="ghost" size="sm" onClick={handleLogout}>
-                Sign out
+                Sign Out
               </Button>
             </div>
           )}

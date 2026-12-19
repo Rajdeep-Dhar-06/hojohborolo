@@ -13,7 +13,8 @@ export interface UseLiveEventResult {
   connectionMode: ConnectionMode;
   loading: boolean;
   error: string | null;
-  refresh: () => Promise<void>;
+  refresh: (options?: { fresh?: boolean }) => Promise<void>;
+  applyState: (live: LiveStateResponse) => void;
 }
 
 const POLL_INTERVAL_MS = 1500;
@@ -37,7 +38,19 @@ export function useLiveEvent(options?: {
   const onUpdateRef = useRef(options?.onStateUpdate);
   onUpdateRef.current = options?.onStateUpdate;
 
-  const fetchLatest = useCallback(async (force = false) => {
+  const applyState = useCallback((live: LiveStateResponse) => {
+    clockOffsetRef.current = live.serverNow - Date.now();
+    stateRef.current = live;
+    setState(live);
+    setRemainingMs(computeRemainingMs(live.stageState, live.serverNow));
+    setEffectivePhase(getEffectivePhase(live.stageState));
+    setConnectionMode("polling");
+    setError(null);
+    setLoading(false);
+    onUpdateRef.current?.(live);
+  }, []);
+
+  const fetchLatest = useCallback(async (force = false, fresh = false) => {
     if (inFlightRef.current && !force) {
       return;
     }
@@ -45,7 +58,8 @@ export function useLiveEvent(options?: {
     const seq = ++requestSeqRef.current;
     const t0 = Date.now();
     try {
-      const res = await fetch("/api/state", {
+      const url = fresh ? "/api/state?fresh=1" : "/api/state";
+      const res = await fetch(url, {
         cache: "no-store",
         credentials: "same-origin",
       });
@@ -86,20 +100,23 @@ export function useLiveEvent(options?: {
     }
   }, []);
 
-  const refresh = useCallback(() => fetchLatest(true), [fetchLatest]);
+  const refresh = useCallback(
+    (opts?: { fresh?: boolean }) => fetchLatest(true, Boolean(opts?.fresh)),
+    [fetchLatest]
+  );
 
   // Initial fetch, jittered periodic polling, and focus/online resync
   useEffect(() => {
-    void fetchLatest(true);
+    void fetchLatest(true, false);
 
     const intervalMs =
       POLL_INTERVAL_MS + Math.floor(Math.random() * POLL_JITTER_MS);
     const pollId = setInterval(() => {
-      void fetchLatest(false);
+      void fetchLatest(false, false);
     }, intervalMs);
 
     const handleFocusOrOnline = () => {
-      void fetchLatest(true);
+      void fetchLatest(true, false);
     };
 
     window.addEventListener("focus", handleFocusOrOnline);
@@ -131,5 +148,6 @@ export function useLiveEvent(options?: {
     loading,
     error,
     refresh,
+    applyState,
   };
 }

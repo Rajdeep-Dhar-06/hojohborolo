@@ -201,6 +201,7 @@ export async function POST(req: NextRequest) {
       teams: teamsCol,
       votes: votesCol,
       teamVoteProgress: progressCol,
+      voteArchives: voteArchivesCol,
     } = await getCollections();
     const stage = await stageCol.findOne({ _id: 1 });
     if (!stage) {
@@ -530,15 +531,33 @@ export async function POST(req: NextRequest) {
         );
 
         const newEpoch = Number(updatedStage?.resetEpoch ?? currentEpoch + 1);
+        const preResetFilter = {
+          $or: [
+            { resetEpoch: { $lt: newEpoch } },
+            { resetEpoch: { $exists: false } },
+          ],
+        };
 
-        // Step B: Purge all votes strictly prior to newEpoch and reset teams/progress
+        // Step B: Archive a full recovery snapshot before deleting votes
+        const [preResetVotes, preResetTeams] = await Promise.all([
+          votesCol.find(preResetFilter).toArray(),
+          teamsCol.find({}).sort({ teamNumber: 1 }).toArray(),
+        ]);
+
+        if (preResetVotes.length > 0) {
+          await voteArchivesCol.insertOne({
+            archivedAt: now,
+            archivedBy: auth.session.email,
+            resetEpochBefore: currentEpoch,
+            voteCount: preResetVotes.length,
+            teams: preResetTeams,
+            votes: preResetVotes,
+          });
+        }
+
+        // Step C: Purge all votes strictly prior to newEpoch and reset teams/progress
         await Promise.all([
-          votesCol.deleteMany({
-            $or: [
-              { resetEpoch: { $lt: newEpoch } },
-              { resetEpoch: { $exists: false } },
-            ],
-          }),
+          votesCol.deleteMany(preResetFilter),
           teamsCol.updateMany(
             {},
             { $set: { hasPresented: false, presentedAt: null } }

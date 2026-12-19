@@ -33,9 +33,12 @@ export default function ResultsPage() {
   const isPublic = Boolean(state?.stageState.leaderboardPublic);
   const stageUpdatedAt = state?.stageState.updatedAt ?? "";
 
-  const fetchResults = useCallback(async () => {
+  const fetchResults = useCallback(async (fresh = false) => {
     try {
-      const res = await fetch("/api/leaderboard", { cache: "no-store" });
+      const res = await fetch(
+        fresh ? "/api/leaderboard?fresh=1" : "/api/leaderboard",
+        { cache: "no-store" }
+      );
       if (!res.ok) return;
       const data = (await res.json()) as LeaderboardResponse;
       if (data.public) {
@@ -67,15 +70,15 @@ export default function ResultsPage() {
       <BrandHeader connectionMode={connectionMode} />
 
       <main className="mx-auto max-w-5xl px-4 pb-16 pt-10 sm:px-6">
-        <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#E6E4DE] pb-6 dark:border-[#2A2F2C]">
+        <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#E5E2D9] pb-6 dark:border-[#272E2A]">
           <div>
-            <p className="text-xs font-medium uppercase tracking-[0.12em] text-[#1B5E37] dark:text-[#6FD898]">
+            <p className="text-xs font-medium tracking-wide text-[#1B5E37] dark:text-[#6FD898]">
               {EVENT_ORG}
             </p>
-            <h1 className="mt-2 text-3xl font-semibold tracking-tight text-[#17181A] dark:text-[#F2F2EE]">
+            <h1 className="mt-2 text-3xl font-semibold tracking-tight text-[#17181A] dark:text-[#F3F3EE]">
               {EVENT_NAME} · Official Results
             </h1>
-            <p className="mt-1 text-sm text-[#6B6D70] dark:text-[#9CA19D]">
+            <p className="mt-1 text-sm text-[#6B6D70] dark:text-[#A5ABA6]">
               {EVENT_EDITION} · {EVENT_DATE}
             </p>
           </div>
@@ -85,13 +88,13 @@ export default function ResultsPage() {
               <Button
                 size="sm"
                 variant="secondary"
-                onClick={() => void fetchResults()}
+                onClick={() => void fetchResults(true)}
               >
                 Refresh
               </Button>
             )}
             <Link href="/" className={buttonClasses("ghost", "sm")}>
-              Judging portal
+              Judging Portal
             </Link>
           </div>
         </div>
@@ -104,9 +107,9 @@ export default function ResultsPage() {
           </div>
         ) : !isPublic || !leaderboard ? (
           <Card className="mt-8 px-6 py-16 text-center">
-            <Badge>Standings locked</Badge>
+            <Badge>Standings Locked</Badge>
             <h2 className="mt-4 text-lg font-semibold text-[#17181A] dark:text-[#F2F2EE]">
-              Final results not yet published
+              Final Results Not Yet Published
             </h2>
             <p className="mx-auto mt-1.5 max-w-md text-sm text-[#6B6D70] dark:text-[#9CA19D]">
               Standings will appear here automatically once published by the
@@ -131,7 +134,7 @@ export default function ResultsPage() {
                         key={entry.teamId}
                         className={`p-5 ${
                           entry.rank === 1
-                            ? "border-[#D9A800]/60 bg-[#FFFDF7] dark:border-[#E9C53A]/45 dark:bg-[#211E13]"
+                            ? "border-[#D9A800]/60 bg-[#FFFDF7] dark:border-[#E9C53A]/45 dark:bg-[#231F12]"
                             : ""
                         }`}
                       >
@@ -166,10 +169,10 @@ export default function ResultsPage() {
             <section aria-label="Full standings">
               <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
                 <h2 className="text-sm font-semibold text-[#17181A] dark:text-[#F2F2EE]">
-                  Complete standings
+                  Complete Standings
                 </h2>
-                <p className="text-xs text-[#6B6D70] dark:text-[#9CA19D]">
-                  250-point model · Organising Committee ({MAX_OC_TOTAL}) + Peer
+                <p className="text-xs text-[#6B6D70] dark:text-[#A5ABA6]">
+                  250-Point Model · Organising Committee ({MAX_OC_TOTAL}) + Peer
                   Evaluation ({MAX_PEER_TOTAL})
                 </p>
               </div>

@@ -66,12 +66,22 @@ export interface TeamVoteProgressDoc {
   updatedAt: Date;
 }
 
+export interface VoteArchiveDoc {
+  archivedAt: Date;
+  archivedBy: string;
+  resetEpochBefore: number;
+  voteCount: number;
+  teams: TeamDoc[];
+  votes: VoteDoc[];
+}
+
 export interface MongoCollections {
   teams: Collection<TeamDoc>;
   accounts: Collection<AccountDoc>;
   stageState: Collection<StageStateDoc>;
   votes: Collection<VoteDoc>;
   teamVoteProgress: Collection<TeamVoteProgressDoc>;
+  voteArchives: Collection<VoteArchiveDoc>;
 }
 
 const globalForMongo = globalThis as unknown as {
@@ -169,5 +179,6 @@ export async function getCollections(): Promise<MongoCollections> {
     stageState: db.collection<StageStateDoc>("stage_state"),
     votes: db.collection<VoteDoc>("votes"),
     teamVoteProgress: db.collection<TeamVoteProgressDoc>("team_vote_progress"),
+    voteArchives: db.collection<VoteArchiveDoc>("vote_archives"),
   };
 }

@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/auth";
 import { DatabaseConfigError, type TeamDoc, type VoteDoc } from "@/lib/db";
 import { getEventSnapshot } from "@/lib/stateBuilder";
@@ -11,13 +11,14 @@ import type {
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
     const auth = await requireAdmin();
     if (!auth.ok) return auth.response;
 
+    const forceFresh = req.nextUrl.searchParams.get("fresh") === "1";
     const { stageState, teamDocs, adminDocs, activeVotes } =
-      await getEventSnapshot();
+      await getEventSnapshot(forceFresh);
 
     const currentTeamId = stageState.currentTeamId;
     const teamById = new Map<string, TeamDoc>(teamDocs.map((t) => [t._id, t]));

@@ -12,7 +12,7 @@ Official live stage timer, crowd-powered peer voting, and OC judging platform fo
   - **Default Score on Missed Votes:** Any non-presenting peer team that does not submit a score automatically receives a default `5` when the admin closes voting.
 - **Manual-Gated Timers:**
   - Admin puts a team on stage → **3:00 pitch countdown** runs across all devices (server-clock synced) and holds at `00:00` until the admin clicks **Open voting**.
-  - **45-second voting countdown** holds at `00:00` and keeps accepting votes until the admin explicitly clicks **Close voting** (with **Pause / Resume**, **Reset**, **Reopen (45s)**, and **Clear stage** controls).
+  - **60-second voting countdown** holds at `00:00` and keeps accepting votes until the admin explicitly clicks **Close Voting** (with **Pause / Resume**, **Reset**, **Reopen (60s)**, and **Clear Stage** controls).
   - Live **Admin Score Feed** on the timer page shows what each team and OC judge has scored for the presenting team in real time.
 - **Anonymity, Dark Mode & Security:**
   - Individual team votes remain hidden from all participants (admins can inspect the live feed, audit full breakdown, and export CSV).

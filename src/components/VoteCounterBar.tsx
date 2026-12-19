@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { PEERS_PER_TEAM, TOTAL_ADMINS } from "@/config/event";
 import type { VoteProgressDTO } from "@/types/event";
 
@@ -18,25 +19,29 @@ export function VoteCounterBar({ progress }: VoteCounterBarProps) {
 
   return (
     <div>
-      <div className="grid grid-cols-3 gap-4">
-        <Stat label="Peer votes" value={peerCount} total={PEERS_PER_TEAM} />
+      <div className="grid grid-cols-3 gap-3 sm:gap-4">
+        <Stat label="Peer Votes" value={peerCount} total={PEERS_PER_TEAM} />
         <Stat
-          label="Committee scores"
+          label={
+            <>
+              Committee<span className="hidden sm:inline"> Scores</span>
+            </>
+          }
           value={adminCount}
           total={TOTAL_ADMINS}
         />
-        <div>
-          <p className="text-xs text-[#6B6D70] dark:text-[#9CA19D]">
+        <div className="flex flex-col justify-between">
+          <p className="text-xs text-[#6B6D70] dark:text-[#A5ABA6]">
             Completion
           </p>
-          <p className="mt-1 font-mono text-xl font-semibold tabular-nums text-[#17181A] dark:text-[#F2F2EE]">
+          <p className="mt-1 font-mono text-xl font-semibold tabular-nums text-[#17181A] dark:text-[#F3F3EE]">
             {pct}%
           </p>
         </div>
       </div>
-      <div className="mt-4 h-1 w-full overflow-hidden rounded-full bg-[#EEECE6] dark:bg-[#2A2F2C]">
+      <div className="mt-4 h-1 w-full overflow-hidden rounded-full bg-[#EEECE4] dark:bg-[#222925]">
         <div
-          className="h-full bg-[#1B5E37] transition-[width] duration-300 dark:bg-[#389E63]"
+          className="h-full bg-[#1B5E37] transition-[width] duration-300 dark:bg-[#39A165]"
           style={{ width: `${pct}%` }}
         />
       </div>
@@ -49,16 +54,16 @@ function Stat({
   value,
   total,
 }: {
-  label: string;
+  label: ReactNode;
   value: number;
   total: number;
 }) {
   return (
-    <div>
-      <p className="text-xs text-[#6B6D70] dark:text-[#9CA19D]">{label}</p>
-      <p className="mt-1 font-mono text-xl font-semibold tabular-nums text-[#17181A] dark:text-[#F2F2EE]">
+    <div className="flex flex-col justify-between">
+      <p className="text-xs text-[#6B6D70] dark:text-[#A5ABA6]">{label}</p>
+      <p className="mt-1 font-mono text-xl font-semibold tabular-nums text-[#17181A] dark:text-[#F3F3EE]">
         {value}
-        <span className="text-[0.6em] font-normal text-[#A3A5A8] dark:text-[#6E7370]">
+        <span className="text-[0.6em] font-normal text-[#A3A5A8] dark:text-[#6E7570]">
           /{total}
         </span>
       </p>

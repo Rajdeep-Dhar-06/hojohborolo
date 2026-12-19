@@ -57,6 +57,7 @@ interface PendingConfirm {
   description: string;
   confirmLabel: string;
   tone: "primary" | "danger";
+  requireTypedText?: string;
   run: () => Promise<unknown>;
 }
 
@@ -69,7 +70,7 @@ function ControlGroup({
 }) {
   return (
     <div className="flex flex-col gap-2">
-      <span className="text-[11px] font-medium uppercase tracking-wider text-[#8A8C8F] dark:text-[#7E8480]">
+      <span className="text-xs font-medium text-[#8A8C8F] dark:text-[#969D98]">
         {label}
       </span>
       <div className="flex flex-wrap gap-2">{children}</div>
@@ -113,6 +114,7 @@ export default function AdminPage() {
     loading,
     error,
     refresh,
+    applyState,
   } = useLiveEvent();
 
   // Auth guard
@@ -158,27 +160,40 @@ export default function AdminPage() {
   }, [state?.stageState.currentTeamId, state?.teams, scoreTargetTeamId]);
 
   const adminFetchInFlightRef = useRef(false);
+  const pendingFreshAdminRef = useRef(false);
 
-  const fetchAdminData = useCallback(async () => {
-    if (!authChecked || adminFetchInFlightRef.current) return;
-    adminFetchInFlightRef.current = true;
-    try {
-      const [lbRes, auditRes] = await Promise.all([
-        fetch("/api/leaderboard", { cache: "no-store" }),
-        fetch("/api/admin/audit", { cache: "no-store" }),
-      ]);
-      if (lbRes.ok) {
-        setLeaderboard((await lbRes.json()) as LeaderboardResponse);
+  const fetchAdminData = useCallback(
+    async (fresh = false) => {
+      if (!authChecked) return;
+      if (adminFetchInFlightRef.current) {
+        if (fresh) pendingFreshAdminRef.current = true;
+        return;
       }
-      if (auditRes.ok) {
-        setAudit((await auditRes.json()) as AdminAuditResponse);
+      adminFetchInFlightRef.current = true;
+      try {
+        const suffix = fresh ? "?fresh=1" : "";
+        const [lbRes, auditRes] = await Promise.all([
+          fetch(`/api/leaderboard${suffix}`, { cache: "no-store" }),
+          fetch(`/api/admin/audit${suffix}`, { cache: "no-store" }),
+        ]);
+        if (lbRes.ok) {
+          setLeaderboard((await lbRes.json()) as LeaderboardResponse);
+        }
+        if (auditRes.ok) {
+          setAudit((await auditRes.json()) as AdminAuditResponse);
+        }
+      } catch {
+        // Ignore transient refresh failure
+      } finally {
+        adminFetchInFlightRef.current = false;
+        if (pendingFreshAdminRef.current) {
+          pendingFreshAdminRef.current = false;
+          void fetchAdminData(true);
+        }
       }
-    } catch {
-      // Ignore transient refresh failure
-    } finally {
-      adminFetchInFlightRef.current = false;
-    }
-  }, [authChecked]);
+    },
+    [authChecked]
+  );
 
   const currentTeamId = state?.stageState.currentTeamId ?? null;
   const currentProgress = currentTeamId
@@ -189,7 +204,7 @@ export default function AdminPage() {
   const progressUpdatedAt = currentProgress?.updatedAt ?? "";
 
   useEffect(() => {
-    void fetchAdminData();
+    void fetchAdminData(true);
   }, [
     fetchAdminData,
     state?.stageState.updatedAt,
@@ -220,15 +235,18 @@ export default function AdminPage() {
             type: "error",
             text: data?.error || "Stage action failed.",
           });
-          await refresh();
-          await fetchAdminData();
+          await Promise.all([refresh({ fresh: true }), fetchAdminData(true)]);
           return false;
         }
         if (successText) {
           setBannerMsg({ type: "success", text: successText });
         }
-        await refresh();
-        await fetchAdminData();
+        if (data?.state) {
+          applyState(data.state);
+        } else {
+          await refresh({ fresh: true });
+        }
+        await fetchAdminData(true);
         return true;
       } catch {
         setBannerMsg({
@@ -240,7 +258,7 @@ export default function AdminPage() {
         setActionBusy(false);
       }
     },
-    [refresh, fetchAdminData]
+    [refresh, applyState, fetchAdminData]
   );
 
   const currentTeam =
@@ -263,7 +281,7 @@ export default function AdminPage() {
 
     if (roundInProgress) {
       setPendingConfirm({
-        title: "Replace the team on stage?",
+        title: "Replace Team On Stage?",
         description: `${currentTeam.name} is still ${
           effectivePhase === "voting"
             ? "in its voting window (unsubmitted peer votes will default to 5)"
@@ -278,10 +296,10 @@ export default function AdminPage() {
 
     if (team.hasPresented) {
       setPendingConfirm({
-        title: `Put ${team.name} on stage again?`,
+        title: `Put ${team.name} On Stage Again?`,
         description:
           "This team has already presented. A new 3-minute timer will start. Existing scores are kept and can be updated if voting reopens.",
-        confirmLabel: "Start presentation",
+        confirmLabel: "Start Presentation",
         tone: "primary",
         run,
       });
@@ -303,7 +321,7 @@ export default function AdminPage() {
       );
     if (nextPublic) {
       setPendingConfirm({
-        title: "Publish the leaderboard?",
+        title: "Publish Leaderboard?",
         description:
           "All teams and the public results page will immediately show the current standings. You can hide it again later.",
         confirmLabel: "Publish",
@@ -317,16 +335,22 @@ export default function AdminPage() {
 
   function requestResetAll() {
     setPendingConfirm({
-      title: "Reset all scores and stage state?",
+      title: "Reset All Scores And Stage State?",
       description:
-        "This permanently deletes every recorded judge and peer vote, resets all 20 teams back to Pending, hides the leaderboard, and clears the stage. Team accounts and logins are kept.",
-      confirmLabel: "Reset all scores",
+        "A recovery backup snapshot of all existing scores is saved automatically in MongoDB (vote_archives) before clearing live votes, resetting all 20 teams to Pending, hiding the leaderboard, and clearing the stage. Team accounts and logins are kept.",
+      confirmLabel: "Reset All Scores",
       tone: "danger",
-      run: () =>
-        dispatchStageAction(
+      requireTypedText: "RESET",
+      run: async () => {
+        const ok = await dispatchStageAction(
           { action: "reset_all" },
-          "All scores, presentation statuses, and stage state have been reset."
-        ),
+          "Scores archived to vote_archives and live stage reset."
+        );
+        if (ok) {
+          hydratedSavedValueRef.current = null;
+          setOcScore(20);
+        }
+      },
     });
   }
 
@@ -357,8 +381,7 @@ export default function AdminPage() {
             targetTeam ? ` for ${targetTeam.name}` : ""
           } was saved.`,
         });
-        await refresh();
-        await fetchAdminData();
+        await Promise.all([refresh({ fresh: true }), fetchAdminData(true)]);
       }
     } catch {
       setBannerMsg({
@@ -437,18 +460,18 @@ export default function AdminPage() {
         {/* Page header */}
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h1 className="text-xl font-semibold tracking-tight text-[#17181A] dark:text-[#F2F2EE]">
+            <h1 className="text-xl font-semibold tracking-tight text-[#17181A] dark:text-[#F3F3EE]">
               Judging Console
             </h1>
-            <p className="mt-0.5 text-sm text-[#6B6D70] dark:text-[#9CA19D]">
+            <p className="mt-0.5 text-sm text-[#6B6D70] dark:text-[#A5ABA6]">
               <span className="font-mono tabular-nums">{presentedCount}</span> of{" "}
-              {state?.teams.length ?? TOTAL_TEAMS} teams presented
+              {state?.teams.length ?? TOTAL_TEAMS} Teams Presented
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             <Badge tone={isPublic ? "warning" : "neutral"}>
-              Leaderboard {isPublic ? "public" : "private"}
+              Leaderboard {isPublic ? "Public" : "Private"}
             </Badge>
             <Button
               size="sm"
@@ -456,14 +479,14 @@ export default function AdminPage() {
               disabled={actionBusy}
               onClick={requestToggleLeaderboard}
             >
-              {isPublic ? "Hide leaderboard" : "Publish leaderboard"}
+              {isPublic ? "Hide Leaderboard" : "Publish Leaderboard"}
             </Button>
             <Link
               href="/results"
               target="_blank"
               className={buttonClasses("secondary", "sm")}
             >
-              Results page
+              Results Page
               <ArrowUpRight className="h-3.5 w-3.5" />
             </Link>
             <Button
@@ -485,7 +508,7 @@ export default function AdminPage() {
               ) : (
                 <>
                   <Copy className="h-3.5 w-3.5" />
-                  Copy results link
+                  Copy Results Link
                 </>
               )}
             </Button>
@@ -498,7 +521,7 @@ export default function AdminPage() {
             </a>
             <span
               aria-hidden="true"
-              className="hidden h-5 w-px bg-[#E6E4DE] dark:bg-[#2A2F2C] sm:inline-block"
+              className="hidden h-5 w-px bg-[#E5E2D9] dark:bg-[#272E2A] sm:inline-block"
             />
             <Button
               size="sm"
@@ -507,7 +530,7 @@ export default function AdminPage() {
               onClick={requestResetAll}
             >
               <RotateCcw className="h-3.5 w-3.5" />
-              Reset all
+              Reset All
             </Button>
           </div>
         </div>
@@ -536,23 +559,20 @@ export default function AdminPage() {
             {/* Main column */}
             <div className="space-y-6 lg:col-span-7">
               <Card>
-                <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#EEECE6] px-5 py-4 dark:border-[#262B28]">
-                  <div className="min-w-0">
-                    <p className="text-xs text-[#8A8C8F] dark:text-[#7E8480]">
-                      On stage
-                      {currentTeam ? ` · Team ${currentTeam.teamNumber}` : ""}
-                    </p>
-                    <h2 className="mt-0.5 truncate text-lg font-semibold text-[#17181A] dark:text-[#F2F2EE]">
-                      {currentTeam ? currentTeam.name : "No team on stage"}
-                    </h2>
-                    {currentTeam?.projectTitle &&
-                      currentTeam.projectTitle !== "TBA" && (
-                        <p className="mt-0.5 truncate text-sm text-[#6B6D70] dark:text-[#9CA19D]">
-                          {currentTeam.projectTitle}
-                        </p>
-                      )}
-                  </div>
-                  <Badge tone="neutral">Manual controls</Badge>
+                <div className="border-b border-[#EEECE4] px-5 py-4 dark:border-[#222925]">
+                  <p className="text-xs text-[#8A8C8F] dark:text-[#969D98]">
+                    On Stage
+                    {currentTeam ? ` · Team ${currentTeam.teamNumber}` : ""}
+                  </p>
+                  <h2 className="mt-0.5 truncate text-lg font-semibold text-[#17181A] dark:text-[#F3F3EE]">
+                    {currentTeam ? currentTeam.name : "No Team On Stage"}
+                  </h2>
+                  {currentTeam?.projectTitle &&
+                    currentTeam.projectTitle !== "TBA" && (
+                      <p className="mt-0.5 truncate text-sm text-[#6B6D70] dark:text-[#A5ABA6]">
+                        {currentTeam.projectTitle}
+                      </p>
+                    )}
                 </div>
 
                 <div className="px-5 py-6">
@@ -565,11 +585,11 @@ export default function AdminPage() {
                   />
                 </div>
 
-                <div className="border-t border-[#EEECE6] px-5 py-4 dark:border-[#262B28]">
+                <div className="border-t border-[#EEECE4] px-5 py-4 dark:border-[#222925]">
                   <VoteCounterBar progress={currentProgress} />
                 </div>
 
-                <div className="flex flex-wrap gap-x-8 gap-y-4 border-t border-[#EEECE6] bg-[#FAFAF8] px-5 py-4 dark:border-[#262B28] dark:bg-[#141715]">
+                <div className="flex flex-wrap gap-x-8 gap-y-4 border-t border-[#EEECE4] bg-[#FAF9F5] px-5 py-4 dark:border-[#222925] dark:bg-[#121614]">
                   <ControlGroup label="Timer">
                     {stage?.isPaused ? (
                       <Button
@@ -618,11 +638,11 @@ export default function AdminPage() {
                         onClick={() =>
                           void dispatchStageAction(
                             { action: "reopen_voting" },
-                            "Voting reopened for 45 seconds."
+                            "Voting reopened for 60 seconds."
                           )
                         }
                       >
-                        Reopen (45s)
+                        Reopen (60s)
                       </Button>
                     ) : (
                       <Button
@@ -640,11 +660,11 @@ export default function AdminPage() {
                         onClick={() =>
                           void dispatchStageAction(
                             { action: "start_voting" },
-                            "Voting is open for 45 seconds."
+                            "Voting is open for 60 seconds."
                           )
                         }
                       >
-                        Open voting
+                        Open Voting
                       </Button>
                     )}
                     <Button
@@ -659,7 +679,7 @@ export default function AdminPage() {
                         )
                       }
                     >
-                      Close voting
+                      Close Voting
                     </Button>
                   </ControlGroup>
 
@@ -675,7 +695,7 @@ export default function AdminPage() {
                         )
                       }
                     >
-                      Clear stage
+                      Clear Stage
                     </Button>
                   </ControlGroup>
                 </div>
@@ -684,27 +704,27 @@ export default function AdminPage() {
               {/* Team queue */}
               <Card>
                 <CardHeader
-                  title="Team queue"
+                  title="Team Queue"
                   description="Start a team's 3-minute presentation."
                 />
-                <ul className="divide-y divide-[#EEECE6] dark:divide-[#262B28]">
+                <ul className="divide-y divide-[#EEECE4] dark:divide-[#222925]">
                   {state?.teams.map((team) => {
                     const isCurrent = team.id === currentTeamId;
                     return (
                       <li
                         key={team.id}
                         className={`flex items-center gap-4 px-5 py-2.5 ${
-                          isCurrent ? "bg-[#FAFAF8] dark:bg-[#1E2220]" : ""
+                          isCurrent ? "bg-[#FAF9F5] dark:bg-[#1C221E]" : ""
                         }`}
                       >
-                        <span className="w-6 shrink-0 font-mono text-xs tabular-nums text-[#A3A5A8] dark:text-[#6E7370]">
+                        <span className="w-6 shrink-0 font-mono text-xs tabular-nums text-[#A3A5A8] dark:text-[#6E7570]">
                           {String(team.teamNumber).padStart(2, "0")}
                         </span>
-                        <span className="min-w-0 flex-1 truncate text-sm text-[#17181A] dark:text-[#F2F2EE]">
+                        <span className="min-w-0 flex-1 truncate text-sm text-[#17181A] dark:text-[#F3F3EE]">
                           {team.name}
                         </span>
                         {isCurrent ? (
-                          <Badge tone="dark">On stage</Badge>
+                          <Badge tone="dark">On Stage</Badge>
                         ) : team.hasPresented ? (
                           <Badge tone="success">Presented</Badge>
                         ) : (
@@ -734,8 +754,8 @@ export default function AdminPage() {
             <div className="space-y-6 lg:col-span-5">
               <Card>
                 <CardHeader
-                  title="Committee evaluation"
-                  description={`Organising Committee · ${MIN_SCORE}–${MAX_ADMIN_SCORE} · editable anytime`}
+                  title="Committee Evaluation"
+                  description={`Organising Committee · ${MIN_SCORE}–${MAX_ADMIN_SCORE} · Editable Anytime`}
                   action={
                     hasSavedOcScore && savedScoreForTarget !== null ? (
                       <Badge tone="success">
@@ -749,15 +769,15 @@ export default function AdminPage() {
                   <div>
                     <label
                       htmlFor="oc-score-team"
-                      className="block text-[11px] font-medium uppercase tracking-wider text-[#8A8C8F] dark:text-[#7E8480]"
+                      className="block text-xs font-medium text-[#8A8C8F] dark:text-[#969D98]"
                     >
-                      Team to score
+                      Team To Score
                     </label>
                     <select
                       id="oc-score-team"
                       value={scoreTargetTeamId}
                       onChange={(e) => setScoreTargetTeamId(e.target.value)}
-                      className="mt-1.5 h-9 w-full rounded-md border border-[#DCDAD3] bg-white px-2.5 text-sm text-[#17181A] outline-none transition focus:border-[#1B5E37] focus:ring-2 focus:ring-[#1B5E37]/15 dark:border-[#2E3430] dark:bg-[#141715] dark:text-[#F2F2EE] dark:focus:border-[#49B977] dark:focus:ring-[#49B977]/20"
+                      className="mt-1.5 h-9 w-full rounded-md border border-[#DCDAD1] bg-white px-2.5 text-sm text-[#17181A] outline-none transition focus:border-[#1B5E37] focus:ring-2 focus:ring-[#1B5E37]/15 dark:border-[#313A34] dark:bg-[#121614] dark:text-[#F3F3EE] dark:focus:border-[#49B977] dark:focus:ring-[#49B977]/20"
                     >
                       {state?.teams.map((t) => {
                         const saved = myAdminScoreByTeam.get(t.id);
@@ -765,10 +785,10 @@ export default function AdminPage() {
                           <option
                             key={t.id}
                             value={t.id}
-                            className="bg-white text-[#17181A] dark:bg-[#191C1A] dark:text-[#F2F2EE]"
+                            className="bg-white text-[#17181A] dark:bg-[#161B18] dark:text-[#F3F3EE]"
                           >
                             {String(t.teamNumber).padStart(2, "0")} · {t.name}
-                            {t.id === currentTeamId ? " (On stage)" : ""}
+                            {t.id === currentTeamId ? " (On Stage)" : ""}
                             {saved !== undefined
                               ? ` — ${saved}/${MAX_ADMIN_SCORE}`
                               : ""}
@@ -849,19 +869,19 @@ export default function AdminPage() {
                     {ocSubmitting
                       ? "Saving…"
                       : hasSavedOcScore
-                      ? `Update score to ${ocScore}`
-                      : `Submit score of ${ocScore}`}
+                      ? `Update Score To ${ocScore}`
+                      : `Submit Score Of ${ocScore}`}
                   </Button>
                 </div>
               </Card>
 
               <Card>
                 <CardHeader
-                  title="Live submissions"
+                  title="Live Submissions"
                   description={
                     currentTeam
-                      ? `Incoming evaluations for ${currentTeam.name}`
-                      : "No team on stage"
+                      ? `Incoming Evaluations For ${currentTeam.name}`
+                      : "No Team On Stage"
                   }
                   action={
                     currentTeam ? (
@@ -872,42 +892,42 @@ export default function AdminPage() {
                   }
                 />
                 {!currentTeamId || !audit ? (
-                  <p className="px-5 py-5 text-sm text-[#6B6D70] dark:text-[#9CA19D]">
+                  <p className="px-5 py-5 text-sm text-[#6B6D70] dark:text-[#A5ABA6]">
                     Select a team to view incoming committee and peer
                     evaluations in real time.
                   </p>
                 ) : (
-                  <div className="divide-y divide-[#EEECE6] dark:divide-[#262B28]">
-                    <div className="grid grid-cols-3 divide-x divide-[#EEECE6] bg-[#FAFAF8] dark:divide-[#262B28] dark:bg-[#141715]">
+                  <div className="divide-y divide-[#EEECE4] dark:divide-[#222925]">
+                    <div className="grid grid-cols-3 divide-x divide-[#EEECE4] bg-[#FAF9F5] dark:divide-[#222925] dark:bg-[#121614]">
                       <div className="px-5 py-3">
-                        <p className="text-xs text-[#6B6D70] dark:text-[#9CA19D]">
+                        <p className="text-xs text-[#6B6D70] dark:text-[#A5ABA6]">
                           OC
                         </p>
-                        <p className="mt-0.5 font-mono text-base font-semibold tabular-nums text-[#17181A] dark:text-[#F2F2EE]">
+                        <p className="mt-0.5 font-mono text-base font-semibold tabular-nums text-[#17181A] dark:text-[#F3F3EE]">
                           {liveOcSum}
-                          <span className="text-xs font-normal text-[#A3A5A8] dark:text-[#6E7370]">
+                          <span className="text-xs font-normal text-[#A3A5A8] dark:text-[#6E7570]">
                             /{MAX_OC_TOTAL}
                           </span>
                         </p>
                       </div>
                       <div className="px-5 py-3">
-                        <p className="text-xs text-[#6B6D70] dark:text-[#9CA19D]">
+                        <p className="text-xs text-[#6B6D70] dark:text-[#A5ABA6]">
                           Peer
                         </p>
-                        <p className="mt-0.5 font-mono text-base font-semibold tabular-nums text-[#17181A] dark:text-[#F2F2EE]">
+                        <p className="mt-0.5 font-mono text-base font-semibold tabular-nums text-[#17181A] dark:text-[#F3F3EE]">
                           {livePeerSum}
-                          <span className="text-xs font-normal text-[#A3A5A8] dark:text-[#6E7370]">
+                          <span className="text-xs font-normal text-[#A3A5A8] dark:text-[#6E7570]">
                             /{MAX_PEER_TOTAL}
                           </span>
                         </p>
                       </div>
                       <div className="px-5 py-3">
-                        <p className="text-xs text-[#6B6D70] dark:text-[#9CA19D]">
+                        <p className="text-xs text-[#6B6D70] dark:text-[#A5ABA6]">
                           Total
                         </p>
                         <p className="mt-0.5 font-mono text-base font-semibold tabular-nums text-[#1B5E37] dark:text-[#6FD898]">
                           {liveTotalSum}
-                          <span className="text-xs font-normal text-[#A3A5A8] dark:text-[#6E7370]">
+                          <span className="text-xs font-normal text-[#A3A5A8] dark:text-[#6E7570]">
                             /{MAX_GRAND_TOTAL}
                           </span>
                         </p>
@@ -915,17 +935,17 @@ export default function AdminPage() {
                     </div>
 
                     <div>
-                      <div className="flex items-center justify-between border-b border-[#EEECE6] bg-[#FAFAF8]/60 px-5 py-2 text-[11px] font-medium uppercase tracking-wider text-[#8A8C8F] dark:border-[#262B28] dark:bg-[#141715]/60 dark:text-[#7E8480]">
+                      <div className="flex items-center justify-between border-b border-[#EEECE4] bg-[#FAF9F5]/60 px-5 py-2 text-xs font-medium text-[#8A8C8F] dark:border-[#222925] dark:bg-[#121614]/60 dark:text-[#969D98]">
                         <span>Judges</span>
-                        <span>0–{MAX_ADMIN_SCORE} each</span>
+                        <span>0–{MAX_ADMIN_SCORE} Each</span>
                       </div>
-                      <ul className="divide-y divide-[#EEECE6] dark:divide-[#262B28]">
+                      <ul className="divide-y divide-[#EEECE4] dark:divide-[#222925]">
                         {audit.adminChecklist.map((a) => (
                           <li
                             key={a.email}
                             className="flex items-center justify-between gap-3 px-5 py-2.5 text-sm"
                           >
-                            <span className="truncate text-[#17181A] dark:text-[#F2F2EE]">
+                            <span className="truncate text-[#17181A] dark:text-[#F3F3EE]">
                               {a.displayName}
                             </span>
                             {a.status === "voted" ? (
@@ -941,28 +961,28 @@ export default function AdminPage() {
                     </div>
 
                     <div>
-                      <div className="flex items-center justify-between border-b border-[#EEECE6] bg-[#FAFAF8]/60 px-5 py-2 text-[11px] font-medium uppercase tracking-wider text-[#8A8C8F] dark:border-[#262B28] dark:bg-[#141715]/60 dark:text-[#7E8480]">
-                        <span>Peer teams</span>
-                        <span>0–{MAX_PEER_SCORE} · missed = 5</span>
+                      <div className="flex items-center justify-between border-b border-[#EEECE4] bg-[#FAF9F5]/60 px-5 py-2 text-xs font-medium text-[#8A8C8F] dark:border-[#222925] dark:bg-[#121614]/60 dark:text-[#969D98]">
+                        <span>Peer Teams</span>
+                        <span>0–{MAX_PEER_SCORE} · Missed = 5</span>
                       </div>
-                      <ul className="divide-y divide-[#EEECE6] dark:divide-[#262B28]">
+                      <ul className="divide-y divide-[#EEECE4] dark:divide-[#222925]">
                         {audit.teamChecklist.map((item) => (
                           <li
                             key={item.teamId}
                             className={`flex items-center gap-3 px-5 py-2.5 ${
                               item.status === "presenting"
-                                ? "bg-[#FAFAF8] dark:bg-[#1E2220]"
+                                ? "bg-[#FAF9F5] dark:bg-[#1C221E]"
                                 : ""
                             }`}
                           >
-                            <span className="w-6 shrink-0 font-mono text-xs tabular-nums text-[#A3A5A8] dark:text-[#6E7370]">
+                            <span className="w-6 shrink-0 font-mono text-xs tabular-nums text-[#A3A5A8] dark:text-[#6E7570]">
                               {String(item.teamNumber).padStart(2, "0")}
                             </span>
-                            <span className="min-w-0 flex-1 truncate text-sm text-[#17181A] dark:text-[#F2F2EE]">
+                            <span className="min-w-0 flex-1 truncate text-sm text-[#17181A] dark:text-[#F3F3EE]">
                               {item.teamName}
                             </span>
                             {item.status === "presenting" ? (
-                              <Badge tone="dark">On stage</Badge>
+                              <Badge tone="dark">On Stage</Badge>
                             ) : item.status === "voted" &&
                               item.score !== null ? (
                               <span className="flex shrink-0 items-center gap-2">
@@ -994,10 +1014,10 @@ export default function AdminPage() {
         ) : (
           <div className="mt-6 space-y-4">
             <div>
-              <h2 className="text-sm font-semibold text-[#17181A] dark:text-[#F2F2EE]">
-                Current standings
+              <h2 className="text-sm font-semibold text-[#17181A] dark:text-[#F3F3EE]">
+                Current Standings
               </h2>
-              <p className="text-[13px] text-[#6B6D70] dark:text-[#9CA19D]">
+              <p className="text-[13px] text-[#6B6D70] dark:text-[#A5ABA6]">
                 Expand any row to review individual committee and peer
                 evaluations. Visible to administrators only.
               </p>
@@ -1016,6 +1036,7 @@ export default function AdminPage() {
         description={pendingConfirm?.description}
         confirmLabel={pendingConfirm?.confirmLabel}
         tone={pendingConfirm?.tone}
+        requireTypedText={pendingConfirm?.requireTypedText}
         onCancel={() => setPendingConfirm(null)}
         onConfirm={() => {
           const next = pendingConfirm;

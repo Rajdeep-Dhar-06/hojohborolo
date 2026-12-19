@@ -49,7 +49,7 @@ export default function RootLayout({
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
-      <body className="min-h-screen bg-[#F7F7F4] font-sans text-[#17181A] antialiased transition-colors dark:bg-[#111312] dark:text-[#F2F2EE]">
+      <body className="min-h-screen bg-[#F7F6F1] font-sans text-[#17181A] antialiased transition-colors dark:bg-[#0E110F] dark:text-[#F3F3EE]">
         {children}
       </body>
     </html>

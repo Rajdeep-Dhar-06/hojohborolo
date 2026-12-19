@@ -22,8 +22,8 @@ export function formatClock(ms: number): string {
 const PHASE_LABEL: Record<StagePhase, string> = {
   idle: "Standby",
   presenting: "Presenting",
-  voting: "Voting open",
-  closed: "Voting closed",
+  voting: "Voting Open",
+  closed: "Voting Closed",
 };
 
 const TIMER_SIZE = {
@@ -41,8 +41,7 @@ export function CountdownDisplay({
 }: CountdownDisplayProps) {
   const isRunning = phase === "presenting" || phase === "voting";
   const isOvertime = isRunning && !isPaused && remainingMs <= 0;
-  const isUrgent =
-    phase === "voting" && !isPaused && remainingMs <= 10_000;
+  const isUrgent = phase === "voting" && !isPaused && remainingMs <= 10_000;
 
   const pct =
     totalDurationMs > 0
@@ -61,32 +60,32 @@ export function CountdownDisplay({
 
   const hintText =
     phase === "idle"
-      ? "No team on stage"
+      ? "No Team On Stage"
       : phase === "closed"
-      ? "Submissions locked"
+      ? "Submissions Locked"
       : phase === "presenting"
       ? isOvertime
         ? viewerRole === "admin"
-          ? "Presentation time elapsed · open voting when ready"
-          : "Presentation time elapsed · awaiting voting window"
-        : "3-minute presentation"
+          ? "Presentation Time Elapsed · Open Voting When Ready"
+          : "Presentation Time Elapsed · Awaiting Voting Window"
+        : "3-Minute Presentation"
       : isOvertime
-      ? "00:00 · voting remains open until closed"
-      : "45-second voting window";
+      ? "00:00 · Voting Remains Open Until Closed"
+      : "60-Second Voting Window";
 
   return (
     <div>
       <div className="flex flex-wrap items-center justify-between gap-3 text-[13px]">
-        <span className="inline-flex items-center gap-2 font-medium text-[#4A4C50] dark:text-[#C5CAC6]">
+        <span className="inline-flex items-center gap-2 font-medium text-[#4A4C50] dark:text-[#C8CEC9]">
           <StatusDot tone={dotTone} pulse={isRunning && !isPaused} />
           {PHASE_LABEL[phase]}
           {isPaused && (
-            <span className="text-[#B5491A] dark:text-[#F08C62]">
+            <span className="text-[#B5491A] dark:text-[#F29168]">
               · Paused
             </span>
           )}
         </span>
-        <span className="text-[#8A8C8F] dark:text-[#9CA19D]">{hintText}</span>
+        <span className="text-[#8A8C8F] dark:text-[#A5ABA6]">{hintText}</span>
       </div>
 
       <div
@@ -94,23 +93,23 @@ export function CountdownDisplay({
           TIMER_SIZE[size]
         } ${
           isUrgent || (phase === "presenting" && isOvertime)
-            ? "text-[#B5491A] dark:text-[#F08C62]"
+            ? "text-[#B5491A] dark:text-[#F29168]"
             : isRunning
-            ? "text-[#17181A] dark:text-[#F2F2EE]"
-            : "text-[#C4C5C7] dark:text-[#454A47]"
+            ? "text-[#17181A] dark:text-[#F3F3EE]"
+            : "text-[#C4C5C7] dark:text-[#444E48]"
         }`}
       >
         {isRunning ? formatClock(remainingMs) : "00:00"}
       </div>
 
-      <div className="mt-5 h-1 w-full overflow-hidden rounded-full bg-[#EEECE6] dark:bg-[#2A2F2C]">
+      <div className="mt-5 h-1 w-full overflow-hidden rounded-full bg-[#EEECE4] dark:bg-[#222925]">
         <div
           className={`h-full transition-[width] duration-150 ease-linear ${
             isUrgent
               ? "bg-[#B5491A] dark:bg-[#E06B38]"
               : phase === "voting"
               ? "bg-[#D9A800] dark:bg-[#E9C53A]"
-              : "bg-[#1B5E37] dark:bg-[#389E63]"
+              : "bg-[#1B5E37] dark:bg-[#39A165]"
           }`}
           style={{ width: `${isRunning ? pct : 0}%` }}
         />

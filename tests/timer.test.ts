@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  PRESENTATION_DURATION_MS,
+  VOTING_DURATION_MS,
+} from "@/config/event";
+import {
   computeRemainingMs,
   getEffectivePhase,
   isVotingWindowOpen,
@@ -7,6 +11,11 @@ import {
 
 describe("timer & voting window helpers", () => {
   const baseNow = Date.parse("2026-12-19T10:00:00.000Z");
+
+  it("uses 3-minute presentation and 60-second voting durations", () => {
+    expect(PRESENTATION_DURATION_MS).toBe(180_000);
+    expect(VOTING_DURATION_MS).toBe(60_000);
+  });
 
   it("computes remaining ms when presenting or voting is active and clamps at 0", () => {
     const stage = {

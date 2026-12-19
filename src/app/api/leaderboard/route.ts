@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { DatabaseConfigError } from "@/lib/db";
 import { aggregateLeaderboard } from "@/lib/scoring";
@@ -7,11 +7,12 @@ import type { LeaderboardResponse } from "@/types/event";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
+    const forceFresh = req.nextUrl.searchParams.get("fresh") === "1";
     const [session, snapshot] = await Promise.all([
       getSession(),
-      getEventSnapshot(),
+      getEventSnapshot(forceFresh),
     ]);
 
     const isPublic = snapshot.stageState.leaderboardPublic;

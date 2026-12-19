@@ -8,7 +8,7 @@ export const EVENT_DATE = "19 December 2026";
 export const EVENT_TIME = "2:30 PM – 5:30 PM";
 
 export const PRESENTATION_DURATION_MS = 3 * 60 * 1000; // 3 minutes
-export const VOTING_DURATION_MS = 45 * 1000; // 45 seconds
+export const VOTING_DURATION_MS = 60 * 1000; // 60 seconds
 
 export const TOTAL_TEAMS = 20;
 export const PEERS_PER_TEAM = 19;
