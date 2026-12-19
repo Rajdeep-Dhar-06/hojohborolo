@@ -38,7 +38,7 @@ export default function VotePage() {
   );
   const [submittingVote, setSubmittingVote] = useState(false);
   const [cooldownUntil, setCooldownUntil] = useState(0);
-  const [cooldownSec, setCooldownSec] = useState(0);
+  const [cooldownActive, setCooldownActive] = useState(false);
   const [voteFeedback, setVoteFeedback] = useState<{
     type: "success" | "error";
     text: string;
@@ -107,7 +107,7 @@ export default function VotePage() {
       );
       setVoteFeedback(null);
       setCooldownUntil(0);
-      setCooldownSec(0);
+      setCooldownActive(false);
       return;
     }
     if (
@@ -126,27 +126,17 @@ export default function VotePage() {
   ]);
 
   useEffect(() => {
-    if (cooldownUntil <= Date.now()) {
-      setCooldownSec(0);
+    const remaining = cooldownUntil - Date.now();
+    if (remaining <= 0) {
+      setCooldownActive(false);
       return;
     }
-    const updateRemaining = () => {
-      const remaining = cooldownUntil - Date.now();
-      if (remaining <= 0) {
-        setCooldownSec(0);
-        return false;
-      }
-      setCooldownSec(Math.ceil(remaining / 1000));
-      return true;
-    };
-    updateRemaining();
-    const interval = window.setInterval(() => {
-      if (!updateRemaining()) {
-        window.clearInterval(interval);
-      }
-    }, 200);
+    setCooldownActive(true);
+    const timeout = window.setTimeout(() => {
+      setCooldownActive(false);
+    }, remaining);
     return () => {
-      window.clearInterval(interval);
+      window.clearTimeout(timeout);
     };
   }, [cooldownUntil]);
 
@@ -202,7 +192,7 @@ export default function VotePage() {
       } else {
         setSelectedScore(scoreValue);
         setCooldownUntil(Date.now() + SUBMIT_COOLDOWN_MS);
-        setCooldownSec(Math.ceil(SUBMIT_COOLDOWN_MS / 1000));
+        setCooldownActive(true);
         setVoteFeedback({
           type: "success",
           text: `Score of ${scoreValue}/${MAX_PEER_SCORE} saved. You can change it until voting closes.`,
@@ -432,7 +422,7 @@ export default function VotePage() {
                             disabled={
                               submittingVote ||
                               selectedScore === null ||
-                              cooldownSec > 0 ||
+                              cooldownActive ||
                               isUnchangedSelection
                             }
                             onClick={() => {
@@ -445,12 +435,6 @@ export default function VotePage() {
                               ? hasSubmittedScore
                                 ? "Updating Score…"
                                 : "Submitting Score…"
-                              : cooldownSec > 0
-                              ? `${
-                                  hasSubmittedScore
-                                    ? "Update Score"
-                                    : "Submit Score"
-                                } (${cooldownSec}s)`
                               : selectedScore === null
                               ? "Select A Score To Submit"
                               : isUnchangedSelection
