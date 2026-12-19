@@ -19,6 +19,8 @@ import type { LeaderboardResponse, UserSession } from "@/types/event";
 
 type VoteTab = "podium" | "leaderboard";
 
+const SUBMIT_COOLDOWN_MS = 3000;
+
 const SCORE_OPTIONS = Array.from(
   { length: MAX_PEER_SCORE - MIN_SCORE + 1 },
   (_, idx) => MIN_SCORE + idx
@@ -35,6 +37,8 @@ export default function VotePage() {
     null
   );
   const [submittingVote, setSubmittingVote] = useState(false);
+  const [cooldownUntil, setCooldownUntil] = useState(0);
+  const [cooldownSec, setCooldownSec] = useState(0);
   const [voteFeedback, setVoteFeedback] = useState<{
     type: "success" | "error";
     text: string;
@@ -102,6 +106,8 @@ export default function VotePage() {
         state?.myVote && !state.myVote.isDefault ? state.myVote.score : null
       );
       setVoteFeedback(null);
+      setCooldownUntil(0);
+      setCooldownSec(0);
       return;
     }
     if (
@@ -118,6 +124,31 @@ export default function VotePage() {
     lastSyncedTargetId,
     selectedScore,
   ]);
+
+  useEffect(() => {
+    if (cooldownUntil <= Date.now()) {
+      setCooldownSec(0);
+      return;
+    }
+    const updateRemaining = () => {
+      const remaining = cooldownUntil - Date.now();
+      if (remaining <= 0) {
+        setCooldownSec(0);
+        return false;
+      }
+      setCooldownSec(Math.ceil(remaining / 1000));
+      return true;
+    };
+    updateRemaining();
+    const interval = window.setInterval(() => {
+      if (!updateRemaining()) {
+        window.clearInterval(interval);
+      }
+    }, 200);
+    return () => {
+      window.clearInterval(interval);
+    };
+  }, [cooldownUntil]);
 
   const fetchLeaderboard = useCallback(async (fresh = false) => {
     try {
@@ -149,7 +180,7 @@ export default function VotePage() {
   }, [leaderboardPublic, stageUpdatedAt, fetchLeaderboard]);
 
   async function handleVoteSubmit(scoreValue: number) {
-    if (!currentTeam) return;
+    if (!currentTeam || submittingVote || Date.now() < cooldownUntil) return;
     setSubmittingVote(true);
     setVoteFeedback(null);
 
@@ -170,6 +201,8 @@ export default function VotePage() {
         });
       } else {
         setSelectedScore(scoreValue);
+        setCooldownUntil(Date.now() + SUBMIT_COOLDOWN_MS);
+        setCooldownSec(Math.ceil(SUBMIT_COOLDOWN_MS / 1000));
         setVoteFeedback({
           type: "success",
           text: `Score of ${scoreValue}/${MAX_PEER_SCORE} saved. You can change it until voting closes.`,
@@ -206,6 +239,18 @@ export default function VotePage() {
   const isDefaultedVote = Boolean(
     hasVotedForCurrent && state?.myVote?.isDefault
   );
+  const savedScore =
+    state?.myVote &&
+    !state.myVote.isDefault &&
+    currentTeam &&
+    state.myVote.targetTeamId === currentTeam.id
+      ? state.myVote.score
+      : null;
+  const hasSubmittedScore = savedScore !== null;
+  const isUnchangedSelection =
+    hasSubmittedScore &&
+    selectedScore === savedScore &&
+    voteFeedback?.type !== "error";
   const isPublic = Boolean(state?.stageState.leaderboardPublic);
 
   return (
@@ -319,8 +364,8 @@ export default function VotePage() {
                       title={`Evaluate ${currentTeam.name}`}
                       description={
                         isDefaultedVote
-                          ? `Default score of ${DEFAULT_MISSED_PEER_SCORE} applied on prior close · select any score (0–10) to replace it`
-                          : `Select a score from 0 to 10 to submit immediately · unsubmitted scores default to ${DEFAULT_MISSED_PEER_SCORE} on close`
+                          ? `Default score of ${DEFAULT_MISSED_PEER_SCORE} applied on prior close · Select a score from 0 to 10 and submit to replace it`
+                          : `Select a score from 0 to 10 · Unsubmitted scores default to ${DEFAULT_MISSED_PEER_SCORE}`
                       }
                       action={
                         submittingVote ? (
@@ -364,7 +409,7 @@ export default function VotePage() {
                                   disabled={submittingVote}
                                   onClick={() => {
                                     setSelectedScore(val);
-                                    void handleVoteSubmit(val);
+                                    setVoteFeedback(null);
                                   }}
                                   className={`h-12 rounded-md border font-mono text-base font-medium tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1B5E37]/30 dark:focus-visible:ring-[#49B977]/40 ${
                                     isPicked
@@ -380,6 +425,41 @@ export default function VotePage() {
                             })}
                           </div>
 
+                          <Button
+                            variant="primary"
+                            size="md"
+                            className="w-full"
+                            disabled={
+                              submittingVote ||
+                              selectedScore === null ||
+                              cooldownSec > 0 ||
+                              isUnchangedSelection
+                            }
+                            onClick={() => {
+                              if (selectedScore !== null) {
+                                void handleVoteSubmit(selectedScore);
+                              }
+                            }}
+                          >
+                            {submittingVote
+                              ? hasSubmittedScore
+                                ? "Updating Score…"
+                                : "Submitting Score…"
+                              : cooldownSec > 0
+                              ? `${
+                                  hasSubmittedScore
+                                    ? "Update Score"
+                                    : "Submit Score"
+                                } (${cooldownSec}s)`
+                              : selectedScore === null
+                              ? "Select A Score To Submit"
+                              : isUnchangedSelection
+                              ? `Score Saved (${selectedScore}/${MAX_PEER_SCORE})`
+                              : hasSubmittedScore
+                              ? `Update Score To ${selectedScore}`
+                              : `Submit Score Of ${selectedScore}`}
+                          </Button>
+
                           {voteFeedback && (
                             <Notice
                               tone={
@@ -391,21 +471,6 @@ export default function VotePage() {
                               {voteFeedback.text}
                             </Notice>
                           )}
-
-                          {voteFeedback?.type === "error" &&
-                            selectedScore !== null && (
-                              <Button
-                                variant="primary"
-                                size="md"
-                                className="w-full"
-                                disabled={submittingVote}
-                                onClick={() =>
-                                  void handleVoteSubmit(selectedScore)
-                                }
-                              >
-                                Retry Saving Score Of {selectedScore}
-                              </Button>
-                            )}
                         </>
                       )}
                     </div>
