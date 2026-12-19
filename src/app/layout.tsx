@@ -13,12 +13,9 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Hojohborolo — Kernel 1.0 | Official Judging Portal",
+  title: "Hojohborolo",
   description:
     "Grand Finale judging, stage timer, and scoring portal for Hojohborolo (Kernel 1.0), Department of Information Technology, Jadavpur University.",
-  icons: {
-    icon: "/favicon.svg",
-  },
 };
 
 const THEME_INIT_SCRIPT = `
