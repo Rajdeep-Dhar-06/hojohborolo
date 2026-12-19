@@ -18,6 +18,7 @@ interface LeaderboardTableProps {
   entries: LeaderboardEntry[];
   highlightTeamId?: string | null;
   detailedVotes?: DetailedVoteRow[];
+  showBreakdown?: boolean;
 }
 
 const MEDAL_STYLES: Record<number, string> = {
@@ -48,9 +49,10 @@ export function LeaderboardTable({
   entries,
   highlightTeamId,
   detailedVotes,
+  showBreakdown = true,
 }: LeaderboardTableProps) {
   const [expandedTeamId, setExpandedTeamId] = useState<string | null>(null);
-  const hasAudit = Boolean(detailedVotes);
+  const hasAudit = Boolean(detailedVotes) && showBreakdown;
 
   if (entries.length === 0) {
     return (
@@ -77,23 +79,33 @@ export function LeaderboardTable({
                 Rank
               </th>
               <th className="px-3 py-2.5 font-medium sm:px-5">Team</th>
-              <th className="hidden px-5 py-2.5 text-right font-medium sm:table-cell">
-                OC{" "}
-                <span className="text-[#A3A5A8] dark:text-[#6E7570]">
-                  /{MAX_OC_TOTAL}
-                </span>
-              </th>
-              <th className="hidden px-5 py-2.5 text-right font-medium sm:table-cell">
-                Peer{" "}
-                <span className="text-[#A3A5A8] dark:text-[#6E7570]">
-                  /{MAX_PEER_TOTAL}
-                </span>
-              </th>
+              {showBreakdown && (
+                <>
+                  <th className="hidden px-5 py-2.5 text-right font-medium sm:table-cell">
+                    OC{" "}
+                    <span className="text-[#A3A5A8] dark:text-[#6E7570]">
+                      /{MAX_OC_TOTAL}
+                    </span>
+                  </th>
+                  <th className="hidden px-5 py-2.5 text-right font-medium sm:table-cell">
+                    Peer{" "}
+                    <span className="text-[#A3A5A8] dark:text-[#6E7570]">
+                      /{MAX_PEER_TOTAL}
+                    </span>
+                  </th>
+                </>
+              )}
               <th className="whitespace-nowrap px-3 py-2.5 text-right font-medium sm:px-5">
-                Total{" "}
-                <span className="text-[#A3A5A8] dark:text-[#6E7570]">
-                  /{MAX_GRAND_TOTAL}
-                </span>
+                {showBreakdown ? (
+                  <>
+                    Total{" "}
+                    <span className="text-[#A3A5A8] dark:text-[#6E7570]">
+                      /{MAX_GRAND_TOTAL}
+                    </span>
+                  </>
+                ) : (
+                  "Score"
+                )}
               </th>
               {hasAudit && <th className="w-10 sm:w-12" aria-label="Details" />}
             </tr>
@@ -124,23 +136,29 @@ export function LeaderboardTable({
                         {isMine && <Badge tone="success">Your Team</Badge>}
                         {!entry.hasPresented && <Badge>Pending</Badge>}
                       </div>
-                      <p className="mt-0.5 font-mono text-[11px] tabular-nums text-[#8A8C8F] dark:text-[#868E88] sm:hidden">
-                        OC {entry.ocScore}/{MAX_OC_TOTAL} · Peer{" "}
-                        {entry.peerScore}/{MAX_PEER_TOTAL}
-                      </p>
+                      {showBreakdown && (
+                        <p className="mt-0.5 font-mono text-[11px] tabular-nums text-[#8A8C8F] dark:text-[#868E88] sm:hidden">
+                          OC {entry.ocScore}/{MAX_OC_TOTAL} · Peer{" "}
+                          {entry.peerScore}/{MAX_PEER_TOTAL}
+                        </p>
+                      )}
                     </td>
-                    <td className="hidden px-5 py-3 text-right font-mono tabular-nums text-[#4A4C50] dark:text-[#C8CEC9] sm:table-cell">
-                      {entry.ocScore}
-                      <span className="ml-1.5 text-xs text-[#A3A5A8] dark:text-[#6E7570]">
-                        {entry.adminVotesCount}/{TOTAL_ADMINS}
-                      </span>
-                    </td>
-                    <td className="hidden px-5 py-3 text-right font-mono tabular-nums text-[#4A4C50] dark:text-[#C8CEC9] sm:table-cell">
-                      {entry.peerScore}
-                      <span className="ml-1.5 text-xs text-[#A3A5A8] dark:text-[#6E7570]">
-                        {entry.peerVotesCount}/{PEERS_PER_TEAM}
-                      </span>
-                    </td>
+                    {showBreakdown && (
+                      <>
+                        <td className="hidden px-5 py-3 text-right font-mono tabular-nums text-[#4A4C50] dark:text-[#C8CEC9] sm:table-cell">
+                          {entry.ocScore}
+                          <span className="ml-1.5 text-xs text-[#A3A5A8] dark:text-[#6E7570]">
+                            {entry.adminVotesCount}/{TOTAL_ADMINS}
+                          </span>
+                        </td>
+                        <td className="hidden px-5 py-3 text-right font-mono tabular-nums text-[#4A4C50] dark:text-[#C8CEC9] sm:table-cell">
+                          {entry.peerScore}
+                          <span className="ml-1.5 text-xs text-[#A3A5A8] dark:text-[#6E7570]">
+                            {entry.peerVotesCount}/{PEERS_PER_TEAM}
+                          </span>
+                        </td>
+                      </>
+                    )}
                     <td className="px-3 py-2.5 text-right font-mono font-semibold tabular-nums text-[#17181A] dark:text-[#F3F3EE] sm:px-5 sm:py-3">
                       {entry.totalScore}
                     </td>

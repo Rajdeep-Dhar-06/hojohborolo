@@ -11,8 +11,6 @@ import {
   EVENT_NAME,
   EVENT_ORG,
   MAX_GRAND_TOTAL,
-  MAX_OC_TOTAL,
-  MAX_PEER_TOTAL,
   TOTAL_TEAMS,
 } from "@/config/event";
 import { useLiveEvent } from "@/hooks/useLiveEvent";
@@ -154,10 +152,6 @@ export default function ResultsPage() {
                               /{MAX_GRAND_TOTAL}
                             </span>
                           </span>
-                          <span className="font-mono text-xs tabular-nums text-[#6B6D70] dark:text-[#9CA19D]">
-                            OC {entry.ocScore}/{MAX_OC_TOTAL} · Peer{" "}
-                            {entry.peerScore}/{MAX_PEER_TOTAL}
-                          </span>
                         </div>
                       </Card>
                     );
@@ -172,11 +166,10 @@ export default function ResultsPage() {
                   Complete Standings
                 </h2>
                 <p className="text-xs text-[#6B6D70] dark:text-[#A5ABA6]">
-                  250-Point Model · Organising Committee ({MAX_OC_TOTAL}) + Peer
-                  Evaluation ({MAX_PEER_TOTAL})
+                  Scored Out Of {MAX_GRAND_TOTAL}
                 </p>
               </div>
-              <LeaderboardTable entries={entries} />
+              <LeaderboardTable entries={entries} showBreakdown={false} />
             </section>
           </div>
         )}

@@ -443,7 +443,7 @@ export default function VotePage() {
                     Official Standings
                   </h2>
                   <p className="text-[13px] text-[#6B6D70] dark:text-[#A5ABA6]">
-                    Organising Committee (60) + Peer Evaluation (190)
+                    Final Standings Out Of 250
                   </p>
                 </div>
                 <Button
@@ -457,6 +457,7 @@ export default function VotePage() {
               <LeaderboardTable
                 entries={leaderboard?.entries ?? []}
                 highlightTeamId={user?.teamId}
+                showBreakdown={false}
               />
             </>
           )}
